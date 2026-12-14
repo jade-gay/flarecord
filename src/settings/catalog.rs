@@ -10,7 +10,7 @@ use super::{Tab, page};
 use crate::addons::{Source, plugins, themes};
 use crate::composer_buttons;
 use crate::live_theme;
-use crate::preferences::{PluginPreferences, Preferences};
+use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
 
 const PAGE_SIZE: usize = 4;
 const CONTROL_LIMIT: usize = PAGE_SIZE * 2 + 16 + 8;
@@ -85,13 +85,16 @@ enum Content {
 }
 
 impl Entry {
-    fn composer() -> Self {
-        let plugin = plugins::composer();
-        Self {
-            id: composer_buttons::ID.into(),
+    fn built_in_plugins() -> [Self; 2] {
+        [
+            (composer_buttons::ID, plugins::composer()),
+            (BLOCK_TELEMETRY_ID, plugins::telemetry()),
+        ]
+        .map(|(id, plugin)| Self {
+            id: id.into(),
             name: plugin.name.clone(),
             content: Ok(Content::Plugin(plugin)),
-        }
+        })
     }
 
     fn new(tab: Tab, source: Source) -> Self {
@@ -153,8 +156,9 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             }
         };
         let entries = (tab == Tab::Plugins)
-            .then(Entry::composer)
+            .then(Entry::built_in_plugins)
             .into_iter()
+            .flatten()
             .chain(sources.into_iter().map(|source| Entry::new(tab, source)));
         content = native.child(content, toolbar(native, state, tab, &prefs));
         let mut listing = native.stack(true, 16.0);
@@ -353,8 +357,12 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab) -> Option<u64> {
         let (_, id) = state.details.clone().filter(|(opened, _)| *opened == tab)?;
         let native = NATIVE.get().expect("installed add-on renderer");
         let loaded = Preferences::load().and_then(|prefs| {
-            if tab == Tab::Plugins && id == composer_buttons::ID {
-                return Ok((prefs, Entry::composer()));
+            if tab == Tab::Plugins
+                && let Some(entry) = Entry::built_in_plugins()
+                    .into_iter()
+                    .find(|entry| entry.id == id)
+            {
+                return Ok((prefs, entry));
             }
             let sources = match tab {
                 Tab::Plugins => plugins::sources(),

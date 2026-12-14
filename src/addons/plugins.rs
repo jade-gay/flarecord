@@ -93,6 +93,17 @@ pub(crate) fn composer() -> Plugin {
     }
 }
 
+pub(crate) fn telemetry() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: "Block Telemetry".into(),
+        description: "Block Discord analytics, client metrics, and automatic crash reports. Restart Discord to apply changes.".into(),
+        author: None,
+        settings: BTreeMap::new(),
+        action: None,
+    }
+}
+
 fn source_parts(source: &str) -> io::Result<(&str, &str)> {
     source
         .trim_start()

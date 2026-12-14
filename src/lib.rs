@@ -6,6 +6,7 @@ mod live_theme;
 mod palette;
 mod preferences;
 mod settings;
+mod telemetry;
 
 use std::env;
 use std::ffi::{c_int, c_ulong, c_void};
@@ -55,6 +56,18 @@ extern "C" fn initialize() {
 
 fn apply_background(theme: &str) -> io::Result<()> {
     let original = read_palette(&File::open("/proc/self/exe")?)?;
+    // The checked build maps its ELF program headers at base + 0x40 and
+    // the palette at base + its file offset in the first, read-only LOAD.
+    let headers = unsafe { getauxval(AT_PHDR) } as usize;
+    let base = headers
+        .checked_sub(PROGRAM_HEADERS_OFFSET)
+        .ok_or_else(|| io::Error::other("missing Phoenix load address"))?;
+    if env::var_os(preferences::BLOCK_TELEMETRY_ENV).is_some_and(|flag| flag == "1")
+        && let Err(error) = telemetry::install(base)
+    {
+        let _ = writeln!(io::stderr().lock(), "Flarecord: Block Telemetry: {error}");
+        process::exit(1);
+    }
     let mut desired = original.clone();
     let prefs = match preferences::Preferences::load() {
         Ok(prefs) => prefs,
@@ -72,12 +85,6 @@ fn apply_background(theme: &str) -> io::Result<()> {
         recolor_palette(&mut desired, theme.as_bytes(), true)?;
     }
 
-    // The checked build maps its ELF program headers at base + 0x40 and
-    // the palette at base + its file offset in the first, read-only LOAD.
-    let headers = unsafe { getauxval(AT_PHDR) } as usize;
-    let base = headers
-        .checked_sub(PROGRAM_HEADERS_OFFSET)
-        .ok_or_else(|| io::Error::other("missing Phoenix load address"))?;
     let address = base + PALETTE_OFFSET as usize;
     let mapped = ptr::with_exposed_provenance_mut::<u8>(address);
     // SAFETY: AT_PHDR locates the main executable, whose on-disk build and

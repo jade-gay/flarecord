@@ -1,6 +1,6 @@
 # Flarecord
 
-Flarecord is an independently developed client mod for Discord Phoenix. The current prototype supports the Linux x86-64 build of Discord Phoenix `2.0.101321` and includes themes, JavaScript action plugins, and a built-in plugin for hiding message composer buttons.
+Flarecord is an independently developed client mod for Discord Phoenix. The current prototype supports the Linux x86-64 build of Discord Phoenix `2.0.101321` and includes themes, JavaScript action plugins, and built-in plugins for hiding message composer buttons and blocking telemetry.
 
 ## Build
 
@@ -41,11 +41,12 @@ FLARECORD_SETTINGS_PREVIEW=1 target/release/flarecord launch "$phoenix" --saved-
 
 - **Plugins** lists local plugins. Use the status dropdown to show all, enabled, or disabled plugins. Turn on **Focus Prompt** and open its **Settings** to choose a brief reminder or run **Show reminder**. Disabling the plugin removes its action immediately.
 - Turn on **Hide Composer Buttons** under **Plugins** to hide the Nitro gift, GIF, sticker, emoji, and Apps & Commands buttons. Use the plugin’s gear icon to choose which buttons to hide. The main switch and each option apply immediately and are saved for the next launch. The message field, attachment menu, and send controls stay available.
+- Turn on **Block Telemetry** under **Plugins**, then quit Discord and relaunch through Flarecord. It blocks Discord’s `/science` analytics and `/metrics/v2` client metrics requests and disables Phoenix’s automatic crash reports. The saved choice applies with or without the Settings preview. Turning it off also requires a relaunch.
 - **Themes** lists local themes. Turn on **Blue Hour** for three slate-blue backgrounds. Open its **Settings** to blend the theme with Discord’s original palette at 50%. Selection, blending, and **Use Discord Default** apply immediately in saved theme mode. Flarecord remembers your selection for the next launch.
 
 The gear icon on an add-on card opens its settings dialog. Use the close button, Escape, or the dimmed backdrop to close it.
 
-Add files to `$XDG_CONFIG_HOME/flarecord/plugins/` or `$XDG_CONFIG_HOME/flarecord/themes/`. The default configuration directory is `~/.config/flarecord/`. Reopen the tab to pick up file changes. To apply edits to an active theme file, toggle the theme off and on. Focus Prompt, Hide Composer Buttons, and Blue Hour are included in the build.
+Add files to `$XDG_CONFIG_HOME/flarecord/plugins/` or `$XDG_CONFIG_HOME/flarecord/themes/`. The default configuration directory is `~/.config/flarecord/`. Reopen the tab to pick up file changes. To apply edits to an active theme file, toggle the theme off and on. Focus Prompt, Hide Composer Buttons, Block Telemetry, and Blue Hour are included in the build.
 
 A [theme file](addons/themes/blue-hour.theme.css) contains a single `:root` block with hex RGB values for `--background-base-low`, `--background-base-lower`, and `--background-base-lowest`. You can also set `--modal-background` and `--modal-footer-background`. The dialog uses the first defined base background in that order when its own color is omitted. The footer defaults to the dialog color. These two tokens are shared by native Phoenix dialogs. The parser reports unsupported syntax on the theme card.
 

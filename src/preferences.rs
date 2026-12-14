@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) const BLOCK_TELEMETRY_ID: &str = "builtin/block-telemetry";
+pub(crate) const BLOCK_TELEMETRY_ENV: &str = "FLARECORD_BLOCK_TELEMETRY";
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct Preferences {

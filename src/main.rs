@@ -9,8 +9,14 @@ use std::path::Path;
 use std::process::{self, Command, ExitCode};
 
 mod palette;
+#[allow(
+    dead_code,
+    reason = "preference writes are used by the preload library"
+)]
+mod preferences;
 
 use palette::{PALETTE_OFFSET, PALETTE_SIZE, is_rgb, read_palette, recolor_palette};
+use preferences::{BLOCK_TELEMETRY_ENV, BLOCK_TELEMETRY_ID, Preferences};
 
 const USAGE: &str = "Usage:
   flarecord launch <phoenix-executable> <RRGGBB|--saved-theme> [phoenix-arguments...]
@@ -79,12 +85,24 @@ fn launch(input: &Path, theme: &str, args: &[std::ffi::OsString]) -> io::Result<
         preload.push(":");
         preload.push(existing);
     }
-    Err(Command::new(input)
+    let mut command = Command::new(input);
+    command
         .args(args)
         .env("LD_PRELOAD", preload)
         .env("FLARECORD_LAUNCH_PID", process::id().to_string())
         .env("FLARECORD_BACKGROUND", theme)
-        .exec())
+        .env_remove(BLOCK_TELEMETRY_ENV);
+    if Preferences::load().is_ok_and(|prefs| {
+        prefs
+            .plugins
+            .get(BLOCK_TELEMETRY_ID)
+            .is_some_and(|plugin| plugin.enabled)
+    }) {
+        command
+            .env(BLOCK_TELEMETRY_ENV, "1")
+            .env("DISCORD_DESKTOP_CRASH_REPORTS", "0");
+    }
+    Err(command.exec())
 }
 
 fn main() -> ExitCode {
