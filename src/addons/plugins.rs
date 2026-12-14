@@ -1,0 +1,174 @@
+use std::collections::BTreeMap;
+use std::io;
+use std::time::{Duration, Instant};
+
+use rquickjs::{Context, Function, Object, Runtime};
+use serde::Deserialize;
+
+use super::{Source, local_sources};
+use crate::composer_buttons;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Plugin {
+    pub api_version: u32,
+    pub name: String,
+    pub description: String,
+    pub author: Option<String>,
+    #[serde(default)]
+    pub settings: BTreeMap<String, Setting>,
+    pub action: Option<Action>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Setting {
+    pub label: String,
+    pub default: bool,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Action {
+    pub label: String,
+}
+
+pub(crate) fn sources() -> io::Result<Vec<Source>> {
+    let mut result = vec![Source {
+        id: "builtin/focus-prompt".into(),
+        name: "Focus Prompt".into(),
+        text: Ok(include_str!("../../addons/plugins/focus-prompt.plugin.js").into()),
+    }];
+    result.extend(local_sources("plugins", ".plugin.js")?);
+    Ok(result)
+}
+
+pub(crate) fn inspect(source: &str) -> io::Result<Plugin> {
+    let (manifest, _) = source_parts(source)?;
+    let plugin: Plugin = serde_json::from_str(manifest)?;
+    if plugin.api_version != 1 {
+        return Err(io::Error::other("unsupported plugin API version"));
+    }
+    if plugin.name.is_empty()
+        || plugin.name.len() > 100
+        || plugin.description.len() > 300
+        || plugin
+            .author
+            .as_ref()
+            .is_some_and(|author| author.len() > 100)
+        || plugin
+            .action
+            .as_ref()
+            .is_none_or(|action| action.label.is_empty() || action.label.len() > 70)
+        || plugin.settings.len() > 16
+        || plugin.settings.iter().any(|(key, setting)| {
+            key.is_empty()
+                || key.len() > 80
+                || setting.label.is_empty()
+                || setting.label.len() > 100
+        })
+    {
+        return Err(io::Error::other("invalid plugin metadata"));
+    }
+    Ok(plugin)
+}
+
+pub(crate) fn composer() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: composer_buttons::NAME.into(),
+        description: composer_buttons::DESCRIPTION.into(),
+        author: None,
+        settings: composer_buttons::BUTTONS
+            .iter()
+            .map(|button| {
+                (
+                    button.key.into(),
+                    Setting {
+                        label: button.label.into(),
+                        default: true,
+                    },
+                )
+            })
+            .collect(),
+        action: None,
+    }
+}
+
+fn source_parts(source: &str) -> io::Result<(&str, &str)> {
+    source
+        .trim_start()
+        .strip_prefix("/* flarecord")
+        .and_then(|body| body.split_once("*/"))
+        .ok_or_else(|| io::Error::other("missing Flarecord plugin manifest"))
+}
+
+pub(crate) fn run(source: &str, saved: &BTreeMap<String, bool>) -> io::Result<String> {
+    let plugin = inspect(source)?;
+    let (_, script) = source_parts(source)?;
+    let runtime = Runtime::new().map_err(js_error)?;
+    runtime.set_memory_limit(8 * 1024 * 1024);
+    runtime.set_max_stack_size(256 * 1024);
+    let deadline = Instant::now() + Duration::from_millis(50);
+    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+    let context = Context::full(&runtime).map_err(js_error)?;
+    context.with(|ctx| {
+        ctx.eval::<(), _>(
+            r#"
+            let action;
+            Object.defineProperty(globalThis, "flarecord", {
+                value: Object.freeze({
+                    registerAction(callback) {
+                        if (action !== undefined || typeof callback !== "function")
+                            throw new Error("Expected one action function");
+                        action = callback;
+                    }
+                })
+            });
+        "#,
+        )
+        .map_err(js_error)?;
+        ctx.eval::<(), _>(script).map_err(js_error)?;
+        let action: Function = ctx.eval("action").map_err(js_error)?;
+        let options = Object::new_proto(ctx.clone(), None).map_err(js_error)?;
+        for (key, setting) in &plugin.settings {
+            options
+                .set(
+                    key.as_str(),
+                    saved.get(key).copied().unwrap_or(setting.default),
+                )
+                .map_err(js_error)?;
+        }
+        let message: String = action.call((options,)).map_err(js_error)?;
+        if message.len() > 512 {
+            return Err(io::Error::other("plugin message exceeds 512 bytes"));
+        }
+        Ok(message)
+    })
+}
+
+fn js_error(error: rquickjs::Error) -> io::Error {
+    if error.is_exception() {
+        io::Error::other("plugin raised an exception or exceeded its time limit")
+    } else {
+        io::Error::other(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_action_uses_saved_settings_and_runtime_interrupts() {
+        let example = include_str!("../../addons/plugins/focus-prompt.plugin.js");
+        assert_eq!(inspect(example).unwrap().name, "Focus Prompt");
+        let long = run(example, &BTreeMap::new()).unwrap();
+        let short = run(example, &BTreeMap::from([("brief".into(), true)])).unwrap();
+        assert_ne!(long, short);
+        let manifest = example.split_once("*/").unwrap().0;
+        let infinite = format!("{manifest}*/ while (true) {{}}");
+        assert!(inspect(&infinite).is_ok());
+        assert!(run(&infinite, &BTreeMap::new()).is_err());
+        let filesystem = format!("{manifest}*/ require('fs')");
+        assert!(run(&filesystem, &BTreeMap::new()).is_err());
+    }
+}

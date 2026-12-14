@@ -1,0 +1,628 @@
+mod native;
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::io;
+use std::sync::OnceLock;
+
+use self::native::{Div, Native};
+use super::{Tab, page};
+use crate::addons::{Source, plugins, themes};
+use crate::composer_buttons;
+use crate::live_theme;
+use crate::preferences::{PluginPreferences, Preferences};
+
+const PAGE_SIZE: usize = 4;
+const CONTROL_LIMIT: usize = PAGE_SIZE * 2 + 16 + 8;
+const FILTER_DISMISS: u64 = u64::MAX;
+static NATIVE: OnceLock<Native> = OnceLock::new();
+static DIALOG_COLOR: OnceLock<[u8; 3]> = OnceLock::new();
+static USES_SAVED_THEME: OnceLock<bool> = OnceLock::new();
+static CONTROL_IDS: OnceLock<Vec<String>> = OnceLock::new();
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PluginFilter {
+    #[default]
+    All,
+    Enabled,
+    Disabled,
+}
+
+impl PluginFilter {
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "Show All",
+            Self::Enabled => "Show Enabled",
+            Self::Disabled => "Show Disabled",
+        }
+    }
+
+    fn shows(self, enabled: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Enabled => enabled,
+            Self::Disabled => !enabled,
+        }
+    }
+}
+
+#[derive(Clone)]
+enum Action {
+    Browse(usize),
+    ToggleFilterMenu,
+    Filter(PluginFilter),
+    Details(Option<String>),
+    ResetTheme,
+    SelectTheme(String),
+    MixTheme(String),
+    EnablePlugin(String),
+    PluginOption(String, String),
+    RunPlugin(String),
+}
+
+#[derive(Default)]
+struct CatalogState {
+    next_action: u64,
+    actions: Vec<(u64, Action)>,
+    dialog_actions: Vec<(u64, Action)>,
+    rendering_dialog: bool,
+    pages: [usize; 2],
+    details: Option<(Tab, String)>,
+    filter: PluginFilter,
+    filter_menu_open: bool,
+    message: Option<(Tab, String)>,
+}
+
+struct Entry {
+    id: String,
+    name: String,
+    content: io::Result<Content>,
+}
+
+enum Content {
+    Plugin(plugins::Plugin),
+    Theme,
+}
+
+impl Entry {
+    fn composer() -> Self {
+        let plugin = plugins::composer();
+        Self {
+            id: composer_buttons::ID.into(),
+            name: plugin.name.clone(),
+            content: Ok(Content::Plugin(plugin)),
+        }
+    }
+
+    fn new(tab: Tab, source: Source) -> Self {
+        let content = source.text.and_then(|text| match tab {
+            Tab::Plugins => plugins::inspect(&text).map(Content::Plugin),
+            Tab::Themes => themes::parse(&text).map(|_| Content::Theme),
+        });
+        let name = match &content {
+            Ok(Content::Plugin(plugin)) => plugin.name.clone(),
+            _ => source.name,
+        };
+        Self {
+            id: source.id,
+            name,
+            content,
+        }
+    }
+}
+
+thread_local! {
+    static STATE: RefCell<CatalogState> = RefCell::new(CatalogState::default());
+}
+
+pub(super) fn prepare(
+    base: usize,
+    saved_theme: bool,
+    background: Option<[u8; 3]>,
+    dialog_color: Option<[u8; 3]>,
+) {
+    NATIVE.get_or_init(|| Native::new(base, background));
+    USES_SAVED_THEME.get_or_init(|| saved_theme);
+    DIALOG_COLOR.get_or_init(|| dialog_color.unwrap_or([38, 42, 46]));
+}
+
+pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
+    STATE.with_borrow_mut(|state| {
+        let native = NATIVE.get().expect("installed add-on renderer");
+        let updated =
+            live_theme::catalog_colors().map(|(background, _)| native.with_background(background));
+        let native = updated.as_ref().unwrap_or(native);
+        state.actions.clear();
+        let mut content = native.page();
+
+        let result = Preferences::load().and_then(|prefs| {
+            let sources = match tab {
+                Tab::Plugins => plugins::sources(),
+                Tab::Themes => themes::sources(),
+            }?;
+            Ok((prefs, sources))
+        });
+        let (prefs, sources) = match result {
+            Ok(data) => data,
+            Err(error) => {
+                content = native.child(
+                    content,
+                    native.description(&format!("Could not load add-ons. {error}")),
+                );
+                return native.finish(native.center(content), output);
+            }
+        };
+        let entries = (tab == Tab::Plugins)
+            .then(Entry::composer)
+            .into_iter()
+            .chain(sources.into_iter().map(|source| Entry::new(tab, source)));
+        content = native.child(content, toolbar(native, state, tab, &prefs));
+        let mut listing = native.stack(true, 16.0);
+        if tab == Tab::Plugins {
+            let (name, action) = register(state, Action::ToggleFilterMenu);
+            let icon = if state.filter_menu_open { "⌃" } else { "⌄" };
+            let trigger = native.filter_control(name, state.filter.label(), icon, action, None);
+            listing = native.child(listing, trigger);
+            listing = native.child(listing, native.heading("Plugins", 15.0));
+        }
+        let index = tab as usize;
+        if state.details.is_none()
+            && let Some((_, message)) = state.message.as_ref().filter(|(from, _)| *from == tab)
+        {
+            listing = native.child(listing, native.description(message));
+        }
+
+        let visible: Vec<_> = entries
+            .filter(|entry| {
+                tab != Tab::Plugins || state.filter.shows(plugin_enabled(&prefs, &entry.id))
+            })
+            .collect();
+        let last_page = visible.len().saturating_sub(1) / PAGE_SIZE;
+        let current = state.pages[index].min(last_page);
+        state.pages[index] = current;
+
+        if visible.is_empty() {
+            listing = native.child(listing, native.description("No plugins match this filter."));
+        } else {
+            let mut grid = native.card_grid();
+            for entry in visible
+                .into_iter()
+                .skip(current * PAGE_SIZE)
+                .take(PAGE_SIZE)
+            {
+                grid = native.child(grid, card(native, state, &entry, &prefs));
+            }
+            listing = native.child(listing, grid);
+        }
+
+        if last_page > 0 {
+            let mut pagination = native.stack(false, 8.0);
+            if current > 0 {
+                pagination = button(
+                    native,
+                    state,
+                    pagination,
+                    "Previous",
+                    Action::Browse(current - 1),
+                );
+            }
+            pagination = native.child(
+                pagination,
+                native.description(&format!("Page {} of {}", current + 1, last_page + 1)),
+            );
+            if current < last_page {
+                pagination = button(
+                    native,
+                    state,
+                    pagination,
+                    "Next",
+                    Action::Browse(current + 1),
+                );
+            }
+            listing = native.child(listing, pagination);
+        }
+
+        let menu_open = tab == Tab::Plugins && state.filter_menu_open;
+        if menu_open {
+            // Paint the menu above the listing while keeping it anchored to the trigger.
+            listing = native.child(listing, filter_menu(native, state));
+        }
+        let mut shell = native.center(native.child(content, listing));
+        if menu_open {
+            native.dismiss_filter_on_press(&mut shell);
+        }
+        native.finish(shell, output)
+    })
+}
+
+fn toolbar(native: &Native, state: &mut CatalogState, tab: Tab, prefs: &Preferences) -> Div {
+    let mut toolbar = native.stack(true, 8.0);
+    match tab {
+        Tab::Plugins => {
+            let mut info = native.card();
+            info = native.child(info, native.heading("Plugin Management", 15.0));
+            info = native.child(
+                info,
+                native.description("Click the gear to see information and settings for a plugin."),
+            );
+            toolbar = native.child(toolbar, info);
+            native.child(toolbar, native.heading("Filters", 16.0))
+        }
+        Tab::Themes => {
+            let mut header = native.card_header();
+            header = native.child(header, native.heading("Local Themes", 16.0));
+            if prefs.theme.is_some() {
+                header = button(
+                    native,
+                    state,
+                    header,
+                    "Use Discord Default",
+                    Action::ResetTheme,
+                );
+            }
+            toolbar = native.child(toolbar, header);
+            if live_theme::installed() {
+                toolbar
+            } else {
+                let note = if USES_SAVED_THEME.get() == Some(&false) {
+                    "Launch with --saved-theme to apply the selected theme."
+                } else {
+                    "Theme changes apply the next time you launch Discord."
+                };
+                native.child(toolbar, native.description(note))
+            }
+        }
+    }
+}
+
+fn filter_menu(native: &Native, state: &mut CatalogState) -> Div {
+    let mut menu = native.filter_menu();
+    for filter in [
+        PluginFilter::All,
+        PluginFilter::Enabled,
+        PluginFilter::Disabled,
+    ] {
+        let (name, action) = register(state, Action::Filter(filter));
+        let selected = filter == state.filter;
+        let icon = if selected { "✓" } else { "" };
+        let option = native.filter_control(name, filter.label(), icon, action, Some(selected));
+        menu = native.child(menu, option);
+    }
+    menu
+}
+
+fn plugin_enabled(prefs: &Preferences, id: &str) -> bool {
+    prefs.plugins.get(id).is_some_and(|plugin| plugin.enabled)
+}
+
+fn card(native: &Native, state: &mut CatalogState, entry: &Entry, prefs: &Preferences) -> Div {
+    let mut card = native.tile();
+    let mut heading = native.card_header();
+    heading = native.child(heading, native.heading(&entry.name, 15.0));
+    let summary = match &entry.content {
+        Ok(content) => {
+            let (name, action) = register(state, Action::Details(Some(entry.id.clone())));
+            let gear = native.icon_button(name, "Settings", "⚙︎", action, native.icon_color());
+            let mut actions = native.child(native.card_header(), gear);
+            let (active, toggle) = match content {
+                Content::Plugin(_) => (
+                    plugin_enabled(prefs, &entry.id),
+                    Action::EnablePlugin(entry.id.clone()),
+                ),
+                Content::Theme => (
+                    prefs.theme.as_ref() == Some(&entry.id),
+                    Action::SelectTheme(entry.id.clone()),
+                ),
+            };
+            let (name, action) = register(state, toggle);
+            actions = native.child(actions, native.compact_switch(name, active, action));
+            heading = native.child(heading, actions);
+
+            match content {
+                Content::Plugin(plugin) => native.description(&plugin.description),
+                Content::Theme => {
+                    native.description("Changes Discord’s backgrounds and dialog colors.")
+                }
+            }
+        }
+        Err(error) => native.description(&error.to_string()),
+    };
+    card = native.child(card, heading);
+    native.child(card, summary)
+}
+
+pub(super) fn clear_dialog() {
+    STATE.with_borrow_mut(|state| {
+        state.details = None;
+        state.dialog_actions.clear();
+        state.filter_menu_open = false;
+    });
+}
+
+fn close_dialog(window: *mut c_void, app: *mut c_void) {
+    let _ = std::panic::catch_unwind(|| {
+        if page::active_tab(window, app).is_some() {
+            clear_dialog();
+            page::refresh(window, app);
+        }
+    });
+}
+
+pub(super) fn render_dialog(output: *mut c_void, tab: Tab) -> Option<u64> {
+    STATE.with_borrow_mut(|state| {
+        let (_, id) = state.details.clone().filter(|(opened, _)| *opened == tab)?;
+        let native = NATIVE.get().expect("installed add-on renderer");
+        let loaded = Preferences::load().and_then(|prefs| {
+            if tab == Tab::Plugins && id == composer_buttons::ID {
+                return Ok((prefs, Entry::composer()));
+            }
+            let sources = match tab {
+                Tab::Plugins => plugins::sources(),
+                Tab::Themes => themes::sources(),
+            }?;
+            let source = sources
+                .into_iter()
+                .find(|source| source.id == id)
+                .ok_or_else(|| io::Error::other("The add-on file is missing."))?;
+            Ok((prefs, Entry::new(tab, source)))
+        });
+        state.dialog_actions.clear();
+        state.rendering_dialog = true;
+        let color = live_theme::catalog_colors().map_or_else(
+            || *DIALOG_COLOR.get().expect("installed add-on colors"),
+            |(_, modal)| modal.unwrap_or([38, 42, 46]),
+        );
+        let ink = native::foreground(color);
+        let mut body = native.stack(true, 18.0);
+        let (name, close) = register(state, Action::Details(None));
+        let title = match &loaded {
+            Ok((_, entry)) => entry.name.as_str(),
+            Err(_) => "Add-on Settings",
+        };
+        let heading = native.child(native.card_header(), native.line(title, 20.0, 700.0, ink));
+        let heading = native.child(heading, native.icon_button(name, "Close", "×", close, ink));
+        body = native.child(body, heading);
+        body = match loaded {
+            Ok((prefs, entry)) => {
+                if let Ok(Content::Plugin(plugin)) = &entry.content {
+                    body = native.child(body, native.line(&plugin.description, 14.0, 400.0, ink));
+                    if let Some(author) = &plugin.author {
+                        let attribution = native.stack(true, 8.0);
+                        let attribution =
+                            native.child(attribution, native.line("Authors", 20.0, 700.0, ink));
+                        let attribution =
+                            native.child(attribution, native.line(author, 14.0, 400.0, ink));
+                        body = native.child(body, attribution);
+                    }
+                }
+                body = native.child(body, native.line("Settings", 20.0, 700.0, ink));
+                options(native, state, body, &entry, &prefs, ink)
+            }
+            Err(error) => native.child(body, native.line(&error.to_string(), 14.0, 400.0, ink)),
+        };
+        if let Some((_, message)) = state.message.as_ref().filter(|(from, _)| *from == tab) {
+            body = native.child(body, native.line(message, 14.0, 400.0, ink));
+        }
+        state.rendering_dialog = false;
+        native.overlay(output, body, color);
+        Some(close)
+    })
+}
+
+pub(super) fn register_escape(window: *mut c_void, app: *mut c_void, tab: Tab, close: Option<u64>) {
+    let Some(close) = close.or_else(|| {
+        (tab == Tab::Plugins && STATE.with_borrow(|state| state.filter_menu_open))
+            .then_some(FILTER_DISMISS)
+    }) else {
+        return;
+    };
+    NATIVE
+        .get()
+        .expect("installed add-on renderer")
+        .register_escape(window, app, close);
+}
+
+fn options(
+    native: &Native,
+    state: &mut CatalogState,
+    mut panel: Div,
+    entry: &Entry,
+    prefs: &Preferences,
+    ink: [u8; 3],
+) -> Div {
+    match &entry.content {
+        Ok(Content::Plugin(plugin)) => {
+            let saved = prefs.plugins.get(&entry.id);
+            for (key, option) in &plugin.settings {
+                let checked = saved
+                    .and_then(|prefs| prefs.options.get(key).copied())
+                    .unwrap_or(option.default);
+                let (name, action) =
+                    register(state, Action::PluginOption(entry.id.clone(), key.clone()));
+                let row = native.child(
+                    native.card_header(),
+                    native.line(&option.label, 16.0, 600.0, ink),
+                );
+                let row = native.child(row, native.compact_switch(name, checked, action));
+                panel = native.child(panel, row);
+            }
+            if let Some(action) = &plugin.action
+                && plugin_enabled(prefs, &entry.id)
+            {
+                let row = native.stack(false, 8.0);
+                let row = button(
+                    native,
+                    state,
+                    row,
+                    &action.label,
+                    Action::RunPlugin(entry.id.clone()),
+                );
+                panel = native.child(panel, row);
+            }
+            panel
+        }
+        Ok(Content::Theme) => {
+            let muted = prefs.muted_themes.get(&entry.id).copied().unwrap_or(false);
+            let (name, action) = register(state, Action::MixTheme(entry.id.clone()));
+            let row = native.child(
+                native.card_header(),
+                native.line("Mix with Discord’s colors", 16.0, 600.0, ink),
+            );
+            let row = native.child(row, native.compact_switch(name, muted, action));
+            native.child(panel, row)
+        }
+        Err(error) => native.child(panel, native.description(&error.to_string())),
+    }
+}
+
+fn button(native: &Native, state: &mut CatalogState, div: Div, label: &str, action: Action) -> Div {
+    let (name, action) = register(state, action);
+    native.button(div, name, label, action, false)
+}
+
+fn register(state: &mut CatalogState, action: Action) -> (&'static str, u64) {
+    let names = CONTROL_IDS.get_or_init(|| {
+        (0..(CONTROL_LIMIT * 2))
+            .map(|index| format!("flarecord-control-{index}"))
+            .collect()
+    });
+    let (actions, offset) = if state.rendering_dialog {
+        (&mut state.dialog_actions, CONTROL_LIMIT)
+    } else {
+        (&mut state.actions, 0)
+    };
+    let index = offset + actions.len();
+    let id = state.next_action;
+    state.next_action += 1;
+    actions.push((id, action));
+    (&names[index], id)
+}
+
+fn dispatch(id: u64, checked: Option<bool>, window: *mut c_void, app: *mut c_void) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some(tab) = page::active_tab(window, app) else {
+            return;
+        };
+        if id == FILTER_DISMISS {
+            if tab == Tab::Plugins
+                && STATE.with_borrow_mut(|state| std::mem::take(&mut state.filter_menu_open))
+            {
+                page::refresh(window, app);
+            }
+            return;
+        }
+        let Some(action) = STATE.with_borrow(|state| {
+            let actions = if state.details.is_some() {
+                &state.dialog_actions
+            } else {
+                &state.actions
+            };
+            actions
+                .iter()
+                .find(|(registered, _)| *registered == id)
+                .map(|(_, action)| action.clone())
+        }) else {
+            return;
+        };
+
+        if !matches!(action, Action::ToggleFilterMenu | Action::Filter(_)) {
+            STATE.with_borrow_mut(|state| state.filter_menu_open = false);
+        }
+        let message =
+            apply(tab, action, checked, app).unwrap_or_else(|error| Some(error.to_string()));
+        STATE.with_borrow_mut(|state| state.message = message.map(|message| (tab, message)));
+        page::refresh(window, app);
+    });
+}
+
+fn update_theme(
+    app: *mut c_void,
+    edit: impl FnOnce(&mut Preferences),
+) -> io::Result<Option<String>> {
+    if !live_theme::installed() {
+        Preferences::update(edit)?;
+        return Ok(Some("Theme settings saved for the next launch.".into()));
+    }
+    let change = Preferences::try_update(|prefs| {
+        edit(prefs);
+        // This callback receives the current window's live GPUI App on its UI thread.
+        unsafe { live_theme::Change::prepare(app, prefs) }
+    })?;
+    unsafe { change.publish(app) };
+    Ok(None)
+}
+
+fn update_plugin(
+    app: *mut c_void,
+    id: String,
+    edit: impl FnOnce(&mut PluginPreferences),
+) -> io::Result<()> {
+    if id == composer_buttons::ID {
+        // The live App belongs to this catalog event on the GPUI thread.
+        unsafe { composer_buttons::update(app, edit) }
+    } else {
+        Preferences::update(|prefs| edit(prefs.plugins.entry(id).or_default()))
+    }
+}
+
+fn apply(
+    tab: Tab,
+    action: Action,
+    checked: Option<bool>,
+    app: *mut c_void,
+) -> io::Result<Option<String>> {
+    match (action, checked) {
+        (Action::Browse(index), None) => {
+            STATE.with_borrow_mut(|state| state.pages[tab as usize] = index)
+        }
+        (Action::ToggleFilterMenu, None) => STATE.with_borrow_mut(|state| {
+            state.filter_menu_open = !state.filter_menu_open;
+        }),
+        (Action::Filter(filter), None) => STATE.with_borrow_mut(|state| {
+            state.filter = filter;
+            state.filter_menu_open = false;
+            state.pages[Tab::Plugins as usize] = 0;
+        }),
+        (Action::Details(id), None) => {
+            STATE.with_borrow_mut(|state| state.details = id.map(|id| (tab, id)))
+        }
+        (Action::ResetTheme, None) => {
+            return update_theme(app, |prefs| prefs.theme = None);
+        }
+        (Action::SelectTheme(id), Some(enabled)) => {
+            return update_theme(app, |prefs| {
+                if enabled {
+                    prefs.theme = Some(id);
+                } else if prefs.theme.as_ref() == Some(&id) {
+                    prefs.theme = None;
+                }
+            });
+        }
+        (Action::MixTheme(id), Some(muted)) => {
+            return update_theme(app, |prefs| {
+                prefs.muted_themes.insert(id, muted);
+            });
+        }
+        (Action::EnablePlugin(id), Some(enabled)) => {
+            update_plugin(app, id, |plugin| plugin.enabled = enabled)?;
+        }
+        (Action::PluginOption(id, key), Some(value)) => {
+            update_plugin(app, id, |plugin| {
+                plugin.options.insert(key, value);
+            })?;
+        }
+        (Action::RunPlugin(id), None) => {
+            let settings = Preferences::load()?;
+            let Some(saved) = settings.plugins.get(&id).filter(|prefs| prefs.enabled) else {
+                return Ok(None);
+            };
+            let source = plugins::sources()?
+                .into_iter()
+                .find(|plugin| plugin.id == id)
+                .ok_or_else(|| io::Error::other("plugin file is missing"))?;
+            return plugins::run(&source.text?, &saved.options).map(Some);
+        }
+        _ => return Ok(None),
+    }
+    Ok(None)
+}
