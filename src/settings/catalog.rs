@@ -62,6 +62,8 @@ enum Action {
     Details(Option<String>),
     SelectTheme(String),
     MixTheme(String),
+    OpenThemesFolder,
+    ReloadThemes,
     EnablePlugin(String),
     PluginOption(String, String),
     RunPlugin(String),
@@ -155,7 +157,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             Tab::Plugins => state.filter.scroll_id(),
             Tab::Themes => "flarecord-themes",
         };
-        let mut content = native.page();
+        let mut content = native.child(native.page(), toolbar(native, state, tab));
 
         let result = Preferences::load().and_then(|prefs| {
             let sources = match tab {
@@ -179,7 +181,6 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             .into_iter()
             .flatten()
             .chain(sources.into_iter().map(|source| Entry::new(tab, source)));
-        content = native.child(content, toolbar(native, tab));
         let mut listing = native.stack(true, 16.0);
         if tab == Tab::Plugins {
             let (name, action) = register(state, Action::ToggleFilterMenu);
@@ -222,7 +223,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
     })
 }
 
-fn toolbar(native: &Native, tab: Tab) -> Div {
+fn toolbar(native: &Native, state: &mut CatalogState, tab: Tab) -> Div {
     let mut toolbar = native.stack(true, 8.0);
     match tab {
         Tab::Plugins => {
@@ -236,9 +237,32 @@ fn toolbar(native: &Native, tab: Tab) -> Div {
             native.child(toolbar, native.heading("Filters", 16.0))
         }
         Tab::Themes => {
-            let mut header = native.card_header();
-            header = native.child(header, native.heading("Local Themes", 16.0));
-            toolbar = native.child(toolbar, header);
+            let mut info = native.card();
+            info = native.child(info, native.heading("Theme Management", 15.0));
+            info = native.child(
+                info,
+                native.description(
+                    "Add .theme.css files to your themes folder, then load them here.",
+                ),
+            );
+            let mut controls = native.card_grid();
+            controls = button(
+                native,
+                state,
+                controls,
+                "Open Themes Folder",
+                Action::OpenThemesFolder,
+            );
+            controls = button(
+                native,
+                state,
+                controls,
+                "Load Missing Themes",
+                Action::ReloadThemes,
+            );
+            info = native.child(info, controls);
+            toolbar = native.child(toolbar, info);
+            toolbar = native.child(toolbar, native.heading("Local Themes", 16.0));
             if live_theme::installed() {
                 toolbar
             } else {
@@ -637,6 +661,16 @@ fn apply(
             return update_theme(app, |prefs| {
                 prefs.muted_themes.insert(id, muted);
             });
+        }
+        (Action::OpenThemesFolder, None) => {
+            themes::open_folder()?;
+        }
+        (Action::ReloadThemes, None) => {
+            // The next render discovers files again. Reapply the saved selection
+            // as well so edits to the active theme take effect without toggling it.
+            themes::sources()?;
+            return update_theme(app, |_| {})
+                .map(|message| Some(message.unwrap_or_else(|| "Themes refreshed.".into())));
         }
         (Action::EnablePlugin(id), Some(enabled)) => {
             update_plugin(app, id, |plugin| plugin.enabled = enabled)?;

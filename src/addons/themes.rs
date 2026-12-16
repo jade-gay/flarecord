@@ -1,4 +1,5 @@
 use std::io;
+use std::process::{Command, Stdio};
 
 use cssparser::{Parser, ParserInput, Token};
 
@@ -6,6 +7,25 @@ use super::{Source, local_sources};
 use crate::palette::{
     BACKGROUND_TOKENS, BackgroundColors, MODAL_BACKGROUND, MODAL_FOOTER_BACKGROUND, is_rgb,
 };
+
+pub(crate) fn open_folder() -> io::Result<()> {
+    let directory = crate::preferences::directory()?.join("themes");
+    std::fs::create_dir_all(&directory)?;
+    let mut child = Command::new("xdg-open")
+        .arg(&directory)
+        .env_remove("LD_PRELOAD")
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|error| io::Error::other(format!("Could not open the themes folder: {error}")))?;
+    // Desktop launchers can wait for the file manager to close. Reap the
+    // process away from GPUI's event thread so Settings remains responsive.
+    std::thread::spawn(move || match child.wait() {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("Flarecord: opening the themes folder failed: {status}"),
+        Err(error) => eprintln!("Flarecord: could not wait for the themes folder opener: {error}"),
+    });
+    Ok(())
+}
 
 pub(crate) fn sources() -> io::Result<Vec<Source>> {
     let mut result = vec![Source {

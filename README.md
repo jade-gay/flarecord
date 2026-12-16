@@ -92,7 +92,7 @@ Scroll down the Plugins and Themes tabs to browse the full lists.
 
 The gear icon on an add-on card opens its settings dialog. Use the close button, Escape, or the dimmed backdrop to close it.
 
-Add files to `$XDG_CONFIG_HOME/flarecord/plugins/` or `$XDG_CONFIG_HOME/flarecord/themes/`. The default configuration directory is `~/.config/flarecord/`. Reopen the tab to pick up file changes. To apply edits to an active theme file, toggle the theme off and on.
+Add files to `$XDG_CONFIG_HOME/flarecord/plugins/` or `$XDG_CONFIG_HOME/flarecord/themes/`. The default configuration directory is `~/.config/flarecord/`. On the Themes page, **Open Themes Folder** creates the themes directory if needed and opens it in your desktop file manager using `xdg-open`. After adding or editing theme files, click **Load Missing Themes** to refresh the list and reapply the selected theme. Changes apply immediately in saved theme mode. Reopening a tab also discovers new files.
 
 A [theme file](addons/themes/blue-hour.theme.css) contains a single `:root` block with hex RGB values for `--background-base-low`, `--background-base-lower`, and `--background-base-lowest`. You can also set `--modal-background` and `--modal-footer-background`. The dialog uses the first defined base background in that order when its own color is omitted. The footer defaults to the dialog color. These two tokens are shared by native Phoenix dialogs. The parser reports unsupported syntax on the theme card.
 
