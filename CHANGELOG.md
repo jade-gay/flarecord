@@ -1,5 +1,11 @@
 # Flarecord update log
 
+## 0.1.6
+
+### Fixed
+
+- Macchiato notification badges and notification feedback backgrounds and icons now follow your selected accent color.
+
 ## 0.1.5
 
 ### New

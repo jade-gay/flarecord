@@ -320,7 +320,7 @@
     --text-voice-disconnected: #ed8796;
     --icon-voice-disconnected: #ed8796;
     --icon-voice-muted: #ed8796;
-    --background-feedback-notification: #ed8796;
+    --background-feedback-notification: #c6a0f6;
     --background-voice-muted: #ed8796;
     --border-voice-muted: #ed8796;
     --input-background-error-default: #ed8796;
@@ -377,7 +377,7 @@
     --icon-status-online: #a6da95;
     --text-status-offline: #6e738d;
     --icon-status-offline: #6e738d;
-    --icon-feedback-notification: #ed8796;
+    --icon-feedback-notification: #c6a0f6;
     --toast-critical-background: #ed8796;
     --toast-critical-border: #ed8796;
     --toast-success-background: #a6da95;
@@ -395,7 +395,7 @@
     --badge-critical-background: #ed8796;
     --badge-critical-border: #494d64;
     --badge-critical-text: #24273a;
-    --badge-notification-background: #ed8796;
+    --badge-notification-background: #c6a0f6;
     --badge-notification-border: #494d64;
     --badge-notification-text: #24273a;
     --badge-warning-background: #eed49f;
