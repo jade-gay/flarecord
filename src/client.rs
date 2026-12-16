@@ -7,7 +7,7 @@ use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
 use object::{Architecture, LittleEndian, Object, ObjectKind, ObjectSection};
 use serde::Deserialize;
 
-use crate::palette::{BACKGROUND_TOKENS, apply_colors};
+use crate::palette::{BACKGROUND_TOKENS, recolor_palette};
 
 const MANA_HEADER: &[u8] = b"{\n  \"name\": \"Mana\",\n  \"author\": \"Discord\",";
 const MAX_RODATA: u64 = 256 * 1024 * 1024;
@@ -190,11 +190,15 @@ fn find_palette(rodata: &[u8]) -> io::Result<(usize, Vec<u8>)> {
     let bytes = resource[..end].to_vec();
     // Validate the original token widths and values through the same edit path
     // used by launch and file mode before accepting the discovered resource.
-    apply_colors(
-        &mut bytes.clone(),
-        [Some(*b"000000"); BACKGROUND_TOKENS.len()],
-        false,
-    )?;
+    recolor_palette(&mut bytes.clone(), b"000000", true)?;
+    // Background discovery remains strict even though theme edits preserve any alpha.
+    if mana.themes.iter().any(|theme| {
+        BACKGROUND_TOKENS
+            .iter()
+            .any(|token| !theme.colors[token].ends_with("ff"))
+    }) {
+        return Err(io::Error::other("unexpected Mana background alpha"));
+    }
     Ok((start, bytes))
 }
 

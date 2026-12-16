@@ -8,12 +8,12 @@ use std::sync::{OnceLock, RwLock};
 use serde_json::Value;
 
 use crate::client::NativeBuild;
-use crate::palette::{BACKGROUND_TOKENS, MODAL_BACKGROUND, is_rgb};
+use crate::palette::{COLOR_TOKENS, MODAL_BACKGROUND, is_rgb};
 use crate::preferences::Preferences;
 use crate::{PROT_READ, PROT_WRITE, apply_saved_theme, getpagesize, mprotect};
 
 type Rgb = [u8; 3];
-type Appearance = [Rgb; BACKGROUND_TOKENS.len()];
+type Appearance = [Rgb; COLOR_TOKENS.len()];
 type Palette = [Appearance; 4];
 type ColorTable = [u32; 0xbc4 / size_of::<u32>()];
 
@@ -156,7 +156,7 @@ fn palette(bytes: &[u8]) -> io::Result<Palette> {
     let themes = data["themes"]
         .as_array()
         .ok_or_else(|| io::Error::other("missing Mana appearances"))?;
-    let mut result = [[[0; 3]; BACKGROUND_TOKENS.len()]; 4];
+    let mut result = [[[0; 3]; COLOR_TOKENS.len()]; 4];
     // Use the appearance IDs in the order of the native color tables.
     for (name, appearance) in ["dark", "light", "midnight", "darker"]
         .into_iter()
@@ -166,12 +166,12 @@ fn palette(bytes: &[u8]) -> io::Result<Palette> {
             .iter()
             .find(|theme| theme["id"] == name)
             .ok_or_else(|| io::Error::other("missing Mana appearance"))?;
-        for (token, color) in BACKGROUND_TOKENS.into_iter().zip(appearance) {
+        for (token, color) in COLOR_TOKENS.into_iter().zip(appearance) {
             let rgb = theme["colors"][token]
                 .as_str()
                 .and_then(|hex| hex.get(1..7))
                 .filter(|rgb| is_rgb(rgb.as_bytes()))
-                .ok_or_else(|| io::Error::other("missing Mana background color"))?;
+                .ok_or_else(|| io::Error::other("missing Mana color"))?;
             for (index, channel) in color.iter_mut().enumerate() {
                 *channel = u8::from_str_radix(&rgb[index * 2..index * 2 + 2], 16)
                     .map_err(io::Error::other)?;
@@ -291,34 +291,13 @@ impl Tables {
 
 impl LiveTheme {
     unsafe fn recolor(&self, theme: &ManaTheme, colors: &Appearance) -> io::Result<Tables> {
-        let active = unsafe { self.recolor_table(theme.colors.active, colors)? };
+        let active = unsafe { recolor_table(theme.colors.active, colors, self.get_color)? };
         let unfiltered = if theme.colors.unfiltered.tag == ABSENT {
             None
         } else {
-            unsafe { self.recolor_table(theme.colors.unfiltered, colors)? }
+            unsafe { recolor_table(theme.colors.unfiltered, colors, self.get_color)? }
         };
         Ok(Tables { active, unfiltered })
-    }
-
-    unsafe fn recolor_table(
-        &self,
-        current: ColorRef,
-        colors: &Appearance,
-    ) -> io::Result<Option<ColorTable>> {
-        let mut table = unsafe { current.table()? };
-        let mut changed = false;
-        for (token, &[r, g, b]) in BACKGROUND_TOKENS.into_iter().zip(colors) {
-            let color = unsafe { (self.get_color)(&mut table, token.as_ptr(), token.len()) };
-            let offset = color.addr().wrapping_sub(table.as_ptr().addr());
-            if offset >= size_of::<ColorTable>() || !offset.is_multiple_of(size_of::<u32>()) {
-                return Err(io::Error::other("unexpected Mana color lookup"));
-            }
-            let entry = &mut table[offset / size_of::<u32>()];
-            let updated = u32::from_be_bytes([r, g, b, entry.to_be_bytes()[3]]);
-            changed |= *entry != updated;
-            *entry = updated;
-        }
-        Ok(changed.then_some(table))
     }
 
     unsafe fn replace(&self, theme: &mut ManaTheme, tables: Tables) {
@@ -407,5 +386,101 @@ unsafe extern "C-unwind" fn set_pool(index: usize, theme: *mut ManaTheme, app: *
     unsafe {
         native.apply_current(&mut *theme, false);
         (native.set_pool)(index, theme, app);
+    }
+}
+
+unsafe fn recolor_table(
+    current: ColorRef,
+    colors: &Appearance,
+    get_color: GetColor,
+) -> io::Result<Option<ColorTable>> {
+    let mut table = unsafe { current.table()? };
+    let mut changed = false;
+    for (token, &[r, g, b]) in COLOR_TOKENS.into_iter().zip(colors) {
+        let color = unsafe { (get_color)(&mut table, token.as_ptr(), token.len()) };
+        let offset = color.addr().wrapping_sub(table.as_ptr().addr());
+        if offset >= size_of::<ColorTable>() || !offset.is_multiple_of(size_of::<u32>()) {
+            return Err(io::Error::other("unexpected Mana color lookup"));
+        }
+        let entry = &mut table[offset / size_of::<u32>()];
+        let updated = u32::from_be_bytes([r, g, b, entry.to_be_bytes()[3]]);
+        changed |= *entry != updated;
+        *entry = updated;
+    }
+    Ok(changed.then_some(table))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe extern "C-unwind" fn lookup(
+        table: *mut ColorTable,
+        name: *const u8,
+        len: usize,
+    ) -> *mut u32 {
+        let name = unsafe { std::slice::from_raw_parts(name, len) };
+        let index = COLOR_TOKENS
+            .iter()
+            .position(|token| token.as_bytes() == name)
+            .unwrap();
+        unsafe { table.cast::<u32>().add(index) }
+    }
+
+    #[test]
+    fn live_tables_preserve_opacity_and_unrelated_slots_and_restore_stock() {
+        let mut stock = [0x12345642; 0xbc4 / size_of::<u32>()];
+        let source = ColorRef {
+            tag: 0,
+            ptr: MaybeUninit::new(stock.as_mut_ptr().cast()),
+        };
+        let colors = [[0xca, 0xd3, 0xf5]; COLOR_TOKENS.len()];
+        let mut changed = unsafe { recolor_table(source, &colors, lookup) }
+            .unwrap()
+            .unwrap();
+        assert!(
+            changed[..COLOR_TOKENS.len()]
+                .iter()
+                .all(|color| *color == 0xcad3f542)
+        );
+        assert_eq!(changed[COLOR_TOKENS.len()..], stock[COLOR_TOKENS.len()..]);
+        assert!(stock.iter().all(|color| *color == 0x12345642));
+        let changed_ref = ColorRef {
+            tag: 0,
+            ptr: MaybeUninit::new(changed.as_mut_ptr().cast()),
+        };
+        let restored = unsafe {
+            recolor_table(
+                changed_ref,
+                &[[0x12, 0x34, 0x56]; COLOR_TOKENS.len()],
+                lookup,
+            )
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!(restored, stock);
+        assert!(
+            unsafe { recolor_table(source, &[[0x12, 0x34, 0x56]; COLOR_TOKENS.len()], lookup) }
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn live_tables_reject_a_native_lookup_outside_the_color_table() {
+        unsafe extern "C-unwind" fn invalid(
+            table: *mut ColorTable,
+            _: *const u8,
+            _: usize,
+        ) -> *mut u32 {
+            table.wrapping_add(1).cast()
+        }
+        let mut stock = [0x123456ff; 0xbc4 / size_of::<u32>()];
+        let source = ColorRef {
+            tag: 0,
+            ptr: MaybeUninit::new(stock.as_mut_ptr().cast()),
+        };
+        assert!(unsafe { recolor_table(source, &[[0; 3]; COLOR_TOKENS.len()], invalid) }.is_err());
+        assert!(stock.iter().all(|color| *color == 0x123456ff));
     }
 }

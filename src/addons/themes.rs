@@ -5,7 +5,7 @@ use cssparser::{Parser, ParserInput, Token};
 
 use super::{Source, local_sources};
 use crate::palette::{
-    BACKGROUND_TOKENS, BackgroundColors, MODAL_BACKGROUND, MODAL_FOOTER_BACKGROUND, is_rgb,
+    COLOR_TOKENS, MODAL_BACKGROUND, MODAL_FOOTER_BACKGROUND, ThemeColors, is_rgb,
 };
 
 pub(crate) fn open_folder() -> io::Result<()> {
@@ -28,23 +28,30 @@ pub(crate) fn open_folder() -> io::Result<()> {
 }
 
 pub(crate) fn sources() -> io::Result<Vec<Source>> {
-    let mut result = vec![Source {
-        id: "builtin/blue-hour".into(),
-        name: "Blue Hour".into(),
-        text: Ok(include_str!("../../addons/themes/blue-hour.theme.css").into()),
-    }];
+    let mut result = vec![
+        Source {
+            id: "builtin/blue-hour".into(),
+            name: "Blue Hour".into(),
+            text: Ok(include_str!("../../addons/themes/blue-hour.theme.css").into()),
+        },
+        Source {
+            id: "builtin/catppuccin-macchiato".into(),
+            name: "Catppuccin Macchiato".into(),
+            text: Ok(include_str!("../../addons/themes/catppuccin-macchiato.theme.css").into()),
+        },
+    ];
     result.extend(local_sources("themes", ".theme.css")?);
     Ok(result)
 }
 
-pub(crate) fn parse(text: &str) -> io::Result<BackgroundColors> {
+pub(crate) fn parse(text: &str) -> io::Result<ThemeColors> {
     let mut input = ParserInput::new(text);
     let mut css = Parser::new(&mut input);
-    let mut colors: BackgroundColors = [None; BACKGROUND_TOKENS.len()];
+    let mut colors: ThemeColors = [None; COLOR_TOKENS.len()];
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            "expected a :root block with supported Mana background tokens and #RRGGBB colors",
+            "expected a :root block with supported Mana color tokens and #RRGGBB colors",
         )
     };
     css.expect_colon().map_err(|_| invalid())?;
@@ -53,7 +60,7 @@ pub(crate) fn parse(text: &str) -> io::Result<BackgroundColors> {
     css.parse_nested_block(|body| {
         while !body.is_exhausted() {
             let name = body.expect_ident_cloned()?;
-            let index = BACKGROUND_TOKENS
+            let index = COLOR_TOKENS
                 .iter()
                 .position(|token| name.strip_prefix("--") == Some(token));
             let Some(index) = index else {
@@ -105,5 +112,98 @@ mod tests {
         assert!(parse(":root { --background-base-low: url(a); }").is_err());
         assert!(parse(".app { background: #ffffff; }").is_err());
         assert!(parse(":root { --unknown: #ffffff; }").is_err());
+    }
+
+    #[test]
+    fn bundled_macchiato_changes_only_requested_rgb_and_blends_from_stock() {
+        let source = sources()
+            .unwrap()
+            .into_iter()
+            .find(|source| source.id == "builtin/catppuccin-macchiato")
+            .unwrap();
+        let colors = parse(&source.text.unwrap()).unwrap();
+        assert_eq!(colors.iter().flatten().count(), 430);
+        let index = |name| {
+            COLOR_TOKENS
+                .iter()
+                .position(|token| *token == name)
+                .unwrap()
+        };
+        assert_eq!(colors[index("text-default")], Some(*b"cad3f5"));
+        assert_eq!(
+            colors[index("control-primary-background-default")],
+            Some(*b"c6a0f6")
+        );
+        assert_eq!(
+            colors[index("control-primary-text-default")],
+            Some(*b"24273a")
+        );
+        assert_eq!(colors[index("background-base-low")], Some(*b"24273a"));
+        let appearances = ["dark", "light", "midnight", "darker"].map(|id| {
+            let entries = COLOR_TOKENS
+                .iter()
+                .enumerate()
+                .map(|(i, token)| {
+                    // Different native opacities, including transparent colors.
+                    format!("\"{token}\": \"#123456{:02x}\"", i % 256)
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{{\"id\":\"{id}\",\"colors\":{{{entries}}}}}")
+        });
+        let original = format!("{{\"themes\":[{}]}}", appearances.join(",")).into_bytes();
+        for blend in [false, true] {
+            let mut bytes = original.clone();
+            crate::palette::apply_colors(&mut bytes, colors, blend).unwrap();
+            assert_eq!(bytes.len(), original.len());
+            let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            for appearance in result["themes"].as_array().unwrap() {
+                for (i, token) in COLOR_TOKENS.iter().enumerate() {
+                    let expected = match colors[i] {
+                        None => "123456".to_string(),
+                        Some(rgb) if !blend => String::from_utf8(rgb.to_vec()).unwrap(),
+                        Some(rgb) => [0x12u16, 0x34, 0x56]
+                            .into_iter()
+                            .zip(rgb.as_chunks::<2>().0)
+                            .map(|(stock, hex)| {
+                                format!(
+                                    "{:02x}",
+                                    (stock
+                                        + u16::from_str_radix(
+                                            std::str::from_utf8(hex).unwrap(),
+                                            16
+                                        )
+                                        .unwrap())
+                                    .div_ceil(2)
+                                )
+                            })
+                            .collect::<String>(),
+                    };
+                    assert_eq!(
+                        appearance["colors"][token],
+                        format!("#{expected}{:02x}", i % 256)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_only_themes_leave_backgrounds_unchanged_and_reject_browser_rules() {
+        let colors = parse(":root { --text-default: #cad3f5; }").unwrap();
+        assert!(
+            colors[..=MODAL_FOOTER_BACKGROUND]
+                .iter()
+                .all(Option::is_none)
+        );
+        assert_eq!(colors.iter().flatten().count(), 1);
+        for text in [
+            "@import url(https://example.com/theme.css);",
+            ":root { --text-default: var(--ctp-text); }",
+            ":root { --text-default: #cad3f580; }",
+            ":root { --text-default: #cad3f5; } .app { color: red; }",
+        ] {
+            assert!(parse(text).is_err(), "{text}");
+        }
     }
 }

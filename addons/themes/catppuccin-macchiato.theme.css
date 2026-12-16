@@ -1,0 +1,478 @@
+/*
+ * Catppuccin Macchiato — native Flarecord color theme, with a mauve accent.
+ * Palette: https://github.com/catppuccin/palette (MIT, Copyright 2021 Catppuccin).
+ * Independently mapped to Phoenix Mana tokens; not the browser CSS theme.
+ * RGB overrides preserve each appearance's original alpha. Layout is unchanged.
+ *
+ * Palette license:
+ * MIT License
+ * Copyright (c) 2021 Catppuccin
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+:root {
+    /* Surfaces. */
+    --background-base-low: #24273a;
+    --chat-background: #24273a;
+    --chat-background-default: #24273a;
+    --channel-background-default: #24273a;
+    --background-code: #24273a;
+    --modal-background: #24273a;
+    --panel-bg: #24273a;
+    --standalone-channel-content-background: #24273a;
+    --tab-bar-background: #24273a;
+    --background-base-lower: #1e2030;
+    --background-secondary-alt: #1e2030;
+    --modal-footer-background: #1e2030;
+    --app-frame-background: #1e2030;
+    --embed-background: #1e2030;
+    --embed-background-alternate: #1e2030;
+    --chat-swipe-to-reply-background: #1e2030;
+    --spoiler-revealed-background: #1e2030;
+    --polls-normal-image-background: #1e2030;
+    --background-base-lowest: #181926;
+    --user-profile-gradient-background: #181926;
+    --user-profile-note-background-focus: #181926;
+    --background-surface-high: #363a4f;
+    --bg-surface-raised: #363a4f;
+    --card-background-default: #363a4f;
+    --channeltextarea-background: #363a4f;
+    --chat-banner-bg: #363a4f;
+    --custom-status-bubble-bg: #363a4f;
+    --user-profile-overlay-background: #363a4f;
+    --user-profile-toolbar-background: #363a4f;
+    --user-profile-activity-toolbar-background: #363a4f;
+    --redesign-chat-input-background: #363a4f;
+    --share-chat-input-background: #363a4f;
+    --background-surface-higher: #494d64;
+    --background-accent: #494d64;
+    --card-primary-pressed-bg: #494d64;
+    --card-secondary-pressed-bg: #494d64;
+    --redesign-input-control-active-bg: #494d64;
+    --background-surface-highest: #5b6078;
+
+    /* Surface overlays and borders. */
+    --background-mod-muted: #6e738d;
+    --background-mod-normal: #6e738d;
+    --background-mod-strong: #6e738d;
+    --background-mod-subtle: #6e738d;
+    --border-muted: #6e738d;
+    --border-normal: #6e738d;
+    --border-strong: #6e738d;
+    --border-subtle: #6e738d;
+    --card-muted-bg: #6e738d;
+    --card-muted-pressed-bg: #6e738d;
+    --card-secondary-background-default: #6e738d;
+    --checkbox-border-default: #6e738d;
+    --checkbox-border-hover: #6e738d;
+    --radio-border-default: #6e738d;
+    --radio-border-hover: #6e738d;
+    --reaction-background-default: #6e738d;
+    --reaction-background-hover: #6e738d;
+    --reaction-border-default: #6e738d;
+    --reaction-border-hover: #6e738d;
+    --scrollbar-auto-scrollbar-color-thumb: #6e738d;
+    --scrollbar-auto-thumb: #6e738d;
+    --scrollbar-thin-thumb: #6e738d;
+    --switch-border-default: #6e738d;
+    --switch-border-hover: #6e738d;
+    --tablerow-background-default: #6e738d;
+    --tablerow-background-pressed: #6e738d;
+    --scrollbar-auto-scrollbar-color-track: #363a4f;
+    --scrollbar-auto-track: #363a4f;
+    --scrollbar-thin-track: #363a4f;
+    --progressbar-track-background: #363a4f;
+    --slider-track-background: #363a4f;
+    --input-background-default: #363a4f;
+    --chat-input-background: #363a4f;
+    --checkbox-background-default: #363a4f;
+    --checkbox-background-hover: #363a4f;
+    --radio-background-default: #363a4f;
+    --radio-background-hover: #363a4f;
+    --radio-foreground-default: #363a4f;
+    --radio-foreground-hover: #363a4f;
+    --switch-background-default: #363a4f;
+    --switch-background-hover: #363a4f;
+    --card-secondary-bg: #363a4f;
+    --input-border-default: #494d64;
+    --input-border-hover: #494d64;
+    --input-border-readonly: #494d64;
+    --chat-border: #494d64;
+    --app-frame-border: #494d64;
+    --user-profile-border: #494d64;
+    --user-profile-container-background: #494d64;
+    --user-profile-overlay-background-hover: #494d64;
+    --user-profile-toolbar-border: #494d64;
+    --user-profile-background-hover: #494d64;
+    --standalone-channel-header-border: #494d64;
+    --guild-folder-background: #494d64;
+    --keyword-highlight-background: #494d64;
+    --message-background-hover: #494d64;
+    --thread-channel-spine: #494d64;
+    --spine-default: #494d64;
+    --spoiler-hidden-background: #494d64;
+    --spoiler-hidden-background-hover: #5b6078;
+
+    /* Text and icons. */
+    --text-default: #cad3f5;
+    --text-strong: #cad3f5;
+    --text-code: #cad3f5;
+    --icon-default: #cad3f5;
+    --icon-strong: #cad3f5;
+    --input-text-default: #cad3f5;
+    --input-text-error-default: #cad3f5;
+    --interactive-icon-active: #cad3f5;
+    --interactive-icon-hover: #cad3f5;
+    --interactive-text-active: #cad3f5;
+    --interactive-text-hover: #cad3f5;
+    --reaction-text-active: #cad3f5;
+    --reaction-text-hover: #cad3f5;
+    --tab-label-text-focused: #cad3f5;
+    --tablerow-icon-color-default: #cad3f5;
+    --redesign-channel-name-text: #cad3f5;
+    --user-profile-about-me-heading-text: #cad3f5;
+    --navigator-header-tint: #cad3f5;
+    --chat-input-action-icon-active-tint: #cad3f5;
+    --text-subtle: #b8c0e0;
+    --icon-subtle: #b8c0e0;
+    --interactive-icon-default: #b8c0e0;
+    --interactive-text-default: #b8c0e0;
+    --input-icon-default: #b8c0e0;
+    --reaction-text-default: #b8c0e0;
+    --tab-label-text-default: #b8c0e0;
+    --messages-item-channel-text-default: #b8c0e0;
+    --chat-input-icon-default-tint: #b8c0e0;
+    --chat-input-action-button-icon-default-tint: #b8c0e0;
+    --voice-channel-user-limit-text: #b8c0e0;
+    --voice-channel-user-limit-icon: #b8c0e0;
+    --redesign-button-tertiary-text: #b8c0e0;
+    --redesign-button-tertiary-pressed-text: #b8c0e0;
+    --text-muted: #a5adcb;
+    --icon-muted: #a5adcb;
+    --channels-default: #a5adcb;
+    --channel-icon: #a5adcb;
+    --chat-text-muted: #a5adcb;
+    --input-placeholder-text-default: #a5adcb;
+    --channel-text-area-placeholder: #a5adcb;
+    --textbox-markdown-syntax: #a5adcb;
+    --redesign-channel-name-muted-text: #a5adcb;
+    --interactive-muted: #6e738d;
+    --text-invert: #24273a;
+    --icon-invert: #24273a;
+
+    /* Accent, links and mentions. */
+    --background-brand: #c6a0f6;
+    --text-brand: #c6a0f6;
+    --icon-brand: #c6a0f6;
+    --control-brand-foreground: #c6a0f6;
+    --control-brand-foreground-new: #c6a0f6;
+    --input-border-active: #c6a0f6;
+    --border-focus: #c6a0f6;
+    --activity-timebar-progress-background: #c6a0f6;
+    --chat-input-send-button-active-background: #c6a0f6;
+    --button-outline-brand-background-hover: #c6a0f6;
+    --button-outline-brand-border-active: #c6a0f6;
+    --progressbar-indicator-background: #c6a0f6;
+    --slider-indicator-background: #c6a0f6;
+    --tabs-indicator-default: #c6a0f6;
+    --mention-background: #c6a0f6;
+    --mention-foreground: #c6a0f6;
+    --message-highlight-background-default: #c6a0f6;
+    --message-highlight-background-hover: #c6a0f6;
+    --reaction-background-reacted-default: #c6a0f6;
+    --reaction-background-reacted-hover: #c6a0f6;
+    --reaction-border-reacted-default: #c6a0f6;
+    --reaction-text-reacted-default: #c6a0f6;
+    --checkbox-background-active: #c6a0f6;
+    --checkbox-background-selected-default: #c6a0f6;
+    --checkbox-background-selected-hover: #c6a0f6;
+    --radio-background-active: #c6a0f6;
+    --radio-background-selected-default: #c6a0f6;
+    --radio-background-selected-hover: #c6a0f6;
+    --radio-foreground-active: #c6a0f6;
+    --switch-background-active: #c6a0f6;
+    --switch-background-selected-default: #c6a0f6;
+    --switch-background-selected-hover: #c6a0f6;
+    --switch-thumb-icon-active: #c6a0f6;
+    --redesign-input-control-selected: #c6a0f6;
+    --interactive-accent-background-active: #c6a0f6;
+    --interactive-accent-background-default: #c6a0f6;
+    --interactive-accent-background-hover: #c6a0f6;
+    --interactive-accent-background-selected: #c6a0f6;
+    --text-link: #8aadf4;
+    --icon-link: #8aadf4;
+    --chat-input-send-button-icon-active-tint: #24273a;
+    --checkbox-icon-active: #24273a;
+    --radio-thumb-background-active: #24273a;
+    --switch-thumb-background-default: #24273a;
+    --switch-thumb-background-selected-default: #24273a;
+    --checkbox-border-active: #5b6078;
+    --checkbox-border-selected-default: #5b6078;
+    --checkbox-border-selected-hover: #5b6078;
+    --radio-border-active: #5b6078;
+    --radio-border-selected-default: #5b6078;
+    --radio-border-selected-hover: #5b6078;
+    --switch-border-selected-default: #5b6078;
+    --switch-border-selected-hover: #5b6078;
+    --switch-thumb-icon-default: #5b6078;
+
+    /* Buttons. */
+    --control-primary-background-default: #c6a0f6;
+    --control-primary-border-default: #494d64;
+    --control-primary-text-default: #24273a;
+    --control-primary-icon-default: #24273a;
+    --control-primary-background-hover: #b7bdf8;
+    --control-primary-border-hover: #494d64;
+    --control-primary-text-hover: #24273a;
+    --control-primary-icon-hover: #24273a;
+    --control-primary-background-active: #8aadf4;
+    --control-primary-border-active: #494d64;
+    --control-primary-text-active: #24273a;
+    --control-primary-icon-active: #24273a;
+    --control-connected-background-default: #a6da95;
+    --control-connected-border-default: #494d64;
+    --control-connected-text-default: #24273a;
+    --control-connected-icon-default: #24273a;
+    --control-connected-background-hover: #8bd5ca;
+    --control-connected-border-hover: #494d64;
+    --control-connected-text-hover: #24273a;
+    --control-connected-icon-hover: #24273a;
+    --control-connected-background-active: #7dc4e4;
+    --control-connected-border-active: #494d64;
+    --control-connected-text-active: #24273a;
+    --control-connected-icon-active: #24273a;
+    --control-critical-primary-background-default: #ed8796;
+    --control-critical-primary-border-default: #494d64;
+    --control-critical-primary-text-default: #24273a;
+    --control-critical-primary-icon-default: #24273a;
+    --control-critical-primary-background-hover: #ee99a0;
+    --control-critical-primary-border-hover: #494d64;
+    --control-critical-primary-text-hover: #24273a;
+    --control-critical-primary-icon-hover: #24273a;
+    --control-critical-primary-background-active: #f5a97f;
+    --control-critical-primary-border-active: #494d64;
+    --control-critical-primary-text-active: #24273a;
+    --control-critical-primary-icon-active: #24273a;
+    --control-expressive-background-default: #cad3f5;
+    --control-expressive-border-default: #494d64;
+    --control-expressive-text-default: #24273a;
+    --control-expressive-icon-default: #24273a;
+    --control-expressive-background-hover: #b8c0e0;
+    --control-expressive-border-hover: #494d64;
+    --control-expressive-text-hover: #24273a;
+    --control-expressive-icon-hover: #24273a;
+    --control-expressive-background-active: #a5adcb;
+    --control-expressive-border-active: #494d64;
+    --control-expressive-text-active: #24273a;
+    --control-expressive-icon-active: #24273a;
+    --control-secondary-background-default: #6e738d;
+    --control-secondary-border-default: #494d64;
+    --control-secondary-icon-default: #cad3f5;
+    --control-secondary-text-default: #cad3f5;
+    --control-secondary-background-hover: #6e738d;
+    --control-secondary-border-hover: #494d64;
+    --control-secondary-icon-hover: #cad3f5;
+    --control-secondary-text-hover: #cad3f5;
+    --control-secondary-background-active: #6e738d;
+    --control-secondary-border-active: #494d64;
+    --control-secondary-icon-active: #cad3f5;
+    --control-secondary-text-active: #cad3f5;
+    --control-critical-secondary-background-default: #6e738d;
+    --control-critical-secondary-border-default: #494d64;
+    --control-critical-secondary-icon-default: #ed8796;
+    --control-critical-secondary-text-default: #ed8796;
+    --control-critical-secondary-background-hover: #6e738d;
+    --control-critical-secondary-border-hover: #494d64;
+    --control-critical-secondary-icon-hover: #ed8796;
+    --control-critical-secondary-text-hover: #ed8796;
+    --control-critical-secondary-background-active: #6e738d;
+    --control-critical-secondary-border-active: #494d64;
+    --control-critical-secondary-icon-active: #ed8796;
+    --control-critical-secondary-text-active: #ed8796;
+    --control-icon-only-icon-default: #cad3f5;
+    --control-icon-only-background-hover: #6e738d;
+    --control-icon-only-border-hover: #494d64;
+    --control-icon-only-icon-hover: #cad3f5;
+    --control-icon-only-background-active: #6e738d;
+    --control-icon-only-border-active: #494d64;
+    --control-icon-only-icon-active: #cad3f5;
+    --button-danger-background-disabled: #ed8796;
+    --button-outline-primary-text: #cad3f5;
+
+    /* Feedback and status. */
+    --status-danger: #ed8796;
+    --text-voice-disconnected: #ed8796;
+    --icon-voice-disconnected: #ed8796;
+    --icon-voice-muted: #ed8796;
+    --background-feedback-notification: #ed8796;
+    --background-voice-muted: #ed8796;
+    --border-voice-muted: #ed8796;
+    --input-background-error-default: #ed8796;
+    --input-border-error-default: #ed8796;
+    --message-automod-background-default: #ed8796;
+    --message-automod-background-hover: #ed8796;
+    --status-online: #a6da95;
+    --status-positive: #a6da95;
+    --status-positive-background: #a6da95;
+    --status-speaking: #a6da95;
+    --text-voice-connected: #a6da95;
+    --text-voice-speaking: #a6da95;
+    --icon-voice-connected: #a6da95;
+    --icon-voice-speaking: #a6da95;
+    --status-warning: #eed49f;
+    --status-warning-background: #eed49f;
+    --message-mentioned-background-default: #eed49f;
+    --message-mentioned-background-hover: #eed49f;
+    --status-positive-text: #24273a;
+    --status-warning-text: #24273a;
+    --text-feedback-critical: #ed8796;
+    --icon-feedback-critical: #ed8796;
+    --border-feedback-critical: #ed8796;
+    --background-feedback-mod-critical: #ed8796;
+    --background-feedback-critical: #363a4f;
+    --notice-background-critical: #363a4f;
+    --notice-text-critical: #ed8796;
+    --text-feedback-info: #8aadf4;
+    --icon-feedback-info: #8aadf4;
+    --border-feedback-info: #8aadf4;
+    --background-feedback-mod-info: #8aadf4;
+    --background-feedback-info: #363a4f;
+    --notice-background-info: #363a4f;
+    --notice-text-info: #8aadf4;
+    --text-feedback-positive: #a6da95;
+    --icon-feedback-positive: #a6da95;
+    --border-feedback-positive: #a6da95;
+    --background-feedback-mod-positive: #a6da95;
+    --background-feedback-positive: #363a4f;
+    --notice-background-positive: #363a4f;
+    --notice-text-positive: #a6da95;
+    --text-feedback-warning: #eed49f;
+    --icon-feedback-warning: #eed49f;
+    --border-feedback-warning: #eed49f;
+    --background-feedback-mod-warning: #eed49f;
+    --background-feedback-warning: #363a4f;
+    --notice-background-warning: #363a4f;
+    --notice-text-warning: #eed49f;
+    --text-status-dnd: #ed8796;
+    --icon-status-dnd: #ed8796;
+    --text-status-idle: #eed49f;
+    --icon-status-idle: #eed49f;
+    --text-status-online: #a6da95;
+    --icon-status-online: #a6da95;
+    --text-status-offline: #6e738d;
+    --icon-status-offline: #6e738d;
+    --icon-feedback-notification: #ed8796;
+    --toast-critical-background: #ed8796;
+    --toast-critical-border: #ed8796;
+    --toast-success-background: #a6da95;
+    --toast-success-border: #a6da95;
+    --polls-victor-fill: #a6da95;
+    --polls-voted-fill: #c6a0f6;
+
+    /* Badges. */
+    --badge-primary-background: #c6a0f6;
+    --badge-primary-border: #494d64;
+    --badge-primary-text: #24273a;
+    --badge-success-background: #a6da95;
+    --badge-success-border: #494d64;
+    --badge-success-text: #24273a;
+    --badge-critical-background: #ed8796;
+    --badge-critical-border: #494d64;
+    --badge-critical-text: #24273a;
+    --badge-notification-background: #ed8796;
+    --badge-notification-border: #494d64;
+    --badge-notification-text: #24273a;
+    --badge-warning-background: #eed49f;
+    --badge-warning-border: #494d64;
+    --badge-warning-text: #24273a;
+    --badge-common-background: #494d64;
+    --badge-common-border: #494d64;
+    --badge-secondary-background: #494d64;
+    --badge-secondary-border: #494d64;
+    --badge-common-text: #b8c0e0;
+    --badge-secondary-text: #b8c0e0;
+
+    /* Code. */
+    --text-code-addition: #a6da95;
+    --text-code-attribute: #eed49f;
+    --text-code-builtin: #ed8796;
+    --text-code-bullet: #8bd5ca;
+    --text-code-comment: #8087a2;
+    --text-code-decorator: #eed49f;
+    --text-code-deletion: #ed8796;
+    --text-code-error: #ed8796;
+    --text-code-escape: #f5bde6;
+    --text-code-keyword: #c6a0f6;
+    --text-code-link: #8aadf4;
+    --text-code-namespace: #8aadf4;
+    --text-code-number: #f5a97f;
+    --text-code-operator: #91d7e3;
+    --text-code-property: #8aadf4;
+    --text-code-regexp: #f5bde6;
+    --text-code-section: #8aadf4;
+    --text-code-string: #a6da95;
+    --text-code-tag: #c6a0f6;
+    --text-code-title: #8aadf4;
+    --text-code-type: #eed49f;
+    --text-code-variable: #cad3f5;
+    --background-code-addition: #a6da95;
+    --background-code-deletion: #ed8796;
+    --ansi-black: #494d64;
+    --ansi-bright-black: #5b6078;
+    --ansi-red: #ed8796;
+    --ansi-bright-red: #ed8796;
+    --ansi-green: #a6da95;
+    --ansi-bright-green: #a6da95;
+    --ansi-yellow: #eed49f;
+    --ansi-bright-yellow: #eed49f;
+    --ansi-blue: #8aadf4;
+    --ansi-bright-blue: #8aadf4;
+    --ansi-magenta: #f5bde6;
+    --ansi-bright-magenta: #f5bde6;
+    --ansi-cyan: #8bd5ca;
+    --ansi-bright-cyan: #8bd5ca;
+    --ansi-white: #b8c0e0;
+    --ansi-bright-white: #cad3f5;
+
+    /* Toggle buttons. */
+    --togglebutton-icon-active: #cad3f5;
+    --togglebutton-icon-default: #cad3f5;
+    --togglebutton-icon-hover: #cad3f5;
+    --togglebutton-icon-only-icon-active: #cad3f5;
+    --togglebutton-icon-only-icon-default: #cad3f5;
+    --togglebutton-icon-only-icon-hover: #cad3f5;
+    --togglebutton-icon-only-icon-selected: #cad3f5;
+    --togglebutton-icon-only-icon-selected-hover: #cad3f5;
+    --togglebutton-icon-selected: #cad3f5;
+    --togglebutton-icon-selected-hover: #cad3f5;
+    --togglebutton-critical-background-selected: #ed8796;
+    --togglebutton-critical-background-selected-hover: #ed8796;
+    --togglebutton-critical-border-active: #ed8796;
+    --togglebutton-critical-icon-active: #ed8796;
+    --togglebutton-critical-icon-default: #ed8796;
+    --togglebutton-critical-icon-hover: #ed8796;
+    --togglebutton-critical-icon-selected: #ed8796;
+    --togglebutton-critical-icon-selected-hover: #ed8796;
+    --togglebutton-background-selected: #c6a0f6;
+    --togglebutton-background-selected-active: #c6a0f6;
+    --togglebutton-background-selected-hover: #c6a0f6;
+    --togglebutton-border-active: #c6a0f6;
+    --togglebutton-border-selected: #c6a0f6;
+
+}
