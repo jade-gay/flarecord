@@ -279,6 +279,10 @@ fn apply_saved_theme(palette: &mut [u8], preferences: &preferences::Preferences)
     let Some(active) = preferences.theme.as_deref() else {
         return Ok(());
     };
+    // Retired bundled selections use Discord's palette until another theme is selected.
+    if active == "builtin/blue-hour" {
+        return Ok(());
+    }
     let theme = addons::themes::sources()?
         .into_iter()
         .find(|source| source.id == active)
@@ -293,4 +297,21 @@ fn apply_saved_theme(palette: &mut [u8], preferences: &preferences::Preferences)
             .copied()
             .unwrap_or(false),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_bundled_theme_keeps_the_stock_palette() {
+        let prefs = preferences::Preferences {
+            theme: Some("builtin/blue-hour".into()),
+            ..Default::default()
+        };
+        let original = b"unchanged stock palette";
+        let mut palette = original.to_vec();
+        apply_saved_theme(&mut palette, &prefs).unwrap();
+        assert_eq!(palette, original);
+    }
 }

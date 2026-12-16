@@ -35,13 +35,7 @@ pub(crate) struct Action {
 }
 
 pub(crate) fn sources() -> io::Result<Vec<Source>> {
-    let mut result = vec![Source {
-        id: "builtin/focus-prompt".into(),
-        name: "Focus Prompt".into(),
-        text: Ok(include_str!("../../addons/plugins/focus-prompt.plugin.js").into()),
-    }];
-    result.extend(local_sources("plugins", ".plugin.js")?);
-    Ok(result)
+    local_sources("plugins", ".plugin.js")
 }
 
 pub(crate) fn inspect(source: &str) -> io::Result<Plugin> {
@@ -249,12 +243,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn example_action_uses_saved_settings_and_runtime_interrupts() {
-        let example = include_str!("../../addons/plugins/focus-prompt.plugin.js");
-        assert_eq!(inspect(example).unwrap().name, "Focus Prompt");
-        let long = run(example, &BTreeMap::new()).unwrap();
-        let short = run(example, &BTreeMap::from([("brief".into(), true)])).unwrap();
-        assert_ne!(long, short);
+    fn action_uses_saved_settings_and_runtime_interrupts() {
+        let example = r#"/* flarecord
+        {
+            "apiVersion": 1,
+            "name": "Test action",
+            "description": "Runtime test fixture",
+            "settings": { "short": { "label": "Short output", "default": false } },
+            "action": { "label": "Run" }
+        }
+        */
+        flarecord.registerAction(settings => settings.short ? "short" : "long");"#;
+        assert_eq!(inspect(example).unwrap().name, "Test action");
+        assert_eq!(run(example, &BTreeMap::new()).unwrap(), "long");
+        assert_eq!(
+            run(example, &BTreeMap::from([("short".into(), true)])).unwrap(),
+            "short"
+        );
         let manifest = example.split_once("*/").unwrap().0;
         let infinite = format!("{manifest}*/ while (true) {{}}");
         assert!(inspect(&infinite).is_ok());

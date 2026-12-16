@@ -93,13 +93,13 @@ mod tests {
         assert!(unseen(VERSION, None));
         assert!(unseen(VERSION, Some("0.1.2")));
         assert!(!unseen(VERSION, Some(VERSION)));
-        let old: Preferences = serde_json::from_str(r#"{"theme":"blue-hour"}"#).unwrap();
+        let old: Preferences = serde_json::from_str(r#"{"theme":"local/test-theme"}"#).unwrap();
         assert!(old.last_seen_version.is_none());
         let mut prefs = old;
         prefs.last_seen_version = Some(VERSION.into());
         let saved: Preferences =
             serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
         assert_eq!(saved.last_seen_version.as_deref(), Some(VERSION));
-        assert_eq!(saved.theme.as_deref(), Some("blue-hour"));
+        assert_eq!(saved.theme.as_deref(), Some("local/test-theme"));
     }
 }

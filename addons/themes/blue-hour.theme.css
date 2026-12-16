@@ -1,8 +1,0 @@
-/* Blue Hour uses three layers of slate blue. */
-:root {
-    --background-base-low: #29384a;
-    --background-base-lower: #222f3e;
-    --background-base-lowest: #192431;
-    --modal-background: #324459;
-    --modal-footer-background: #29384a;
-}

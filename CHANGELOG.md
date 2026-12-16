@@ -1,5 +1,11 @@
 # Flarecord update log
 
+## Unreleased
+
+### Removed
+
+- Removed the temporary Focus Prompt plugin and Blue Hour test theme. Previously saved Blue Hour selections use Discord’s stock palette.
+
 ## 0.1.4
 
 ### New

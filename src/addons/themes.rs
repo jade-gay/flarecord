@@ -28,18 +28,11 @@ pub(crate) fn open_folder() -> io::Result<()> {
 }
 
 pub(crate) fn sources() -> io::Result<Vec<Source>> {
-    let mut result = vec![
-        Source {
-            id: "builtin/blue-hour".into(),
-            name: "Blue Hour".into(),
-            text: Ok(include_str!("../../addons/themes/blue-hour.theme.css").into()),
-        },
-        Source {
-            id: "builtin/catppuccin-macchiato".into(),
-            name: "Catppuccin Macchiato".into(),
-            text: Ok(include_str!("../../addons/themes/catppuccin-macchiato.theme.css").into()),
-        },
-    ];
+    let mut result = vec![Source {
+        id: "builtin/catppuccin-macchiato".into(),
+        name: "Catppuccin Macchiato".into(),
+        text: Ok(include_str!("../../addons/themes/catppuccin-macchiato.theme.css").into()),
+    }];
     result.extend(local_sources("themes", ".theme.css")?);
     Ok(result)
 }
@@ -98,9 +91,9 @@ mod tests {
 
     #[test]
     fn parses_supported_colors_and_rejects_browser_css() {
-        let theme = sources().unwrap().remove(0).text.unwrap();
-        assert_eq!(parse(&theme).unwrap()[0], Some(*b"29384a"));
-        assert_eq!(parse(&theme).unwrap()[MODAL_BACKGROUND], Some(*b"324459"));
+        let theme = ":root { --background-base-low: #29384a; --modal-background: #324459; }";
+        assert_eq!(parse(theme).unwrap()[0], Some(*b"29384a"));
+        assert_eq!(parse(theme).unwrap()[MODAL_BACKGROUND], Some(*b"324459"));
         let base_only = parse(":root { --background-base-lower: #222f3e; }").unwrap();
         assert_eq!(base_only[MODAL_BACKGROUND], Some(*b"222f3e"));
         assert_eq!(base_only[MODAL_FOOTER_BACKGROUND], Some(*b"222f3e"));
