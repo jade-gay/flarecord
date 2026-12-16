@@ -66,6 +66,7 @@ enum Action {
     ReloadThemes,
     RefreshUpdates,
     DownloadUpdate,
+    ShowChangelog,
     EnablePlugin(String),
     PluginOption(String, String),
     RunPlugin(String),
@@ -246,6 +247,13 @@ fn updater_page(native: &Native, state: &mut CatalogState) -> Div {
         ),
     );
     let mut controls = native.card_grid();
+    controls = button(
+        native,
+        state,
+        controls,
+        "View update log",
+        Action::ShowChangelog,
+    );
     if !view.busy {
         controls = button(native, state, controls, "Refresh", Action::RefreshUpdates);
     }
@@ -392,7 +400,9 @@ pub(super) fn clear_dialog() {
 
 fn close_dialog(window: *mut c_void, app: *mut c_void) {
     let _ = std::panic::catch_unwind(|| {
-        if page::active_tab(window, app).is_some() {
+        if crate::changelog::visible(window) {
+            crate::changelog::dismiss(window, app);
+        } else if page::active_tab(window, app).is_some() {
             clear_dialog();
             page::refresh(window, app);
         }
@@ -467,6 +477,76 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> 
         native.overlay(output, body, color);
         Some(close)
     })
+}
+
+pub(super) fn render_changelog(
+    output: *mut c_void,
+    window: *mut c_void,
+    app: *mut c_void,
+    underlying: bool,
+) {
+    let native = NATIVE.get().expect("installed update log renderer");
+    let color = live_theme::catalog_colors().map_or_else(
+        || *DIALOG_COLOR.get().expect("installed dialog palette"),
+        |(_, modal)| modal.unwrap_or([38, 42, 46]),
+    );
+    let ink = native::foreground(color);
+    let mut body = native.stack(true, 14.0);
+    let heading = native.child(
+        native.card_header(),
+        native.line("Flarecord — What’s new", 20.0, 700.0, ink),
+    );
+    let heading = native.child(
+        heading,
+        native.icon_button(
+            "flarecord-log-close",
+            "Close",
+            "×",
+            crate::changelog::CLOSE,
+            ink,
+        ),
+    );
+    body = native.child(body, heading);
+    body = native.child(
+        body,
+        native.line(
+            &format!("Version {}", crate::changelog::VERSION),
+            14.0,
+            400.0,
+            ink,
+        ),
+    );
+    for line in crate::changelog::notes()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        let text = if let Some(heading) = line.strip_prefix("### ") {
+            native.line(heading, 16.0, 700.0, ink)
+        } else {
+            let text = line
+                .strip_prefix("- ")
+                .map_or_else(|| line.to_owned(), |item| format!("• {item}"));
+            native.line(&text, 14.0, 400.0, ink)
+        };
+        body = native.child(body, text);
+    }
+    if let Some(error) = crate::changelog::error() {
+        body = native.child(body, native.line(&error, 14.0, 400.0, ink));
+    }
+    body = native.button(
+        body,
+        "flarecord-log-dismiss",
+        "Got it",
+        crate::changelog::CLOSE,
+        true,
+    );
+    if underlying {
+        native.overlay(output, body, color);
+    } else {
+        native.modal_element(output, body, color);
+    }
+    native.register_escape(window, app, crate::changelog::CLOSE);
 }
 
 fn volume_options(
@@ -604,6 +684,10 @@ fn register(state: &mut CatalogState, action: Action) -> (&'static str, u64) {
 
 fn dispatch(id: u64, checked: Option<bool>, window: *mut c_void, app: *mut c_void) {
     let _ = std::panic::catch_unwind(|| {
+        if id == crate::changelog::CLOSE {
+            crate::changelog::dismiss(window, app);
+            return;
+        }
         let Some(tab) = page::active_tab(window, app) else {
             return;
         };
@@ -711,6 +795,7 @@ fn apply(
                 prefs.muted_themes.insert(id, muted);
             });
         }
+        (Action::ShowChangelog, None) => crate::changelog::show(app),
         (Action::RefreshUpdates, None) => crate::updater::refresh(),
         (Action::DownloadUpdate, None) => crate::updater::download()?,
         (Action::OpenThemesFolder, None) => {

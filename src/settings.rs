@@ -340,6 +340,19 @@ pub(crate) fn refresh_updater(app: *mut c_void) {
     page::refresh_updater(app);
 }
 
+pub(crate) fn render_changelog(
+    output: *mut c_void,
+    window: *mut c_void,
+    app: *mut c_void,
+    underlying: bool,
+) {
+    catalog::render_changelog(output, window, app, underlying);
+}
+
+pub(crate) fn refresh_changelog(window: *mut c_void, app: *mut c_void) {
+    page::refresh(window, app);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

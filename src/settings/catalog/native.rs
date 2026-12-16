@@ -482,7 +482,22 @@ impl Native {
         div
     }
 
-    pub(super) fn overlay(&self, output: *mut c_void, mut dialog: Div, color: [u8; 3]) {
+    pub(super) fn overlay(&self, output: *mut c_void, dialog: Div, color: [u8; 3]) {
+        let layer = self.dialog_layer(dialog, color, Some(output));
+        self.finish(layer, output);
+    }
+
+    pub(super) fn modal_element(&self, output: *mut c_void, dialog: Div, color: [u8; 3]) {
+        let layer = self.dialog_layer(dialog, color, None);
+        self.finish(layer, output);
+    }
+
+    fn dialog_layer(
+        &self,
+        mut dialog: Div,
+        color: [u8; 3],
+        underlying: Option<*mut c_void>,
+    ) -> Div {
         let mut scrim = self.full_layer();
         let mut root = self.full_layer();
         unsafe {
@@ -514,10 +529,12 @@ impl Native {
             solid_fill(style, [0.0, 0.0, 0.0, 0.70]);
             self.listen_press(&mut scrim, &SCRIM_PRESS);
             // Move Phoenix's original layer into the wrapper before replacing its return slot.
-            self.push(&mut root, output.cast());
+            if let Some(output) = underlying {
+                self.push(&mut root, output.cast());
+            }
         }
         let scrim = self.child(scrim, dialog);
-        self.finish(self.child(root, scrim), output);
+        self.child(root, scrim)
     }
 
     pub(super) fn register_escape(&self, window: *mut c_void, app: *mut c_void, close: u64) {

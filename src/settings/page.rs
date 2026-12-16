@@ -265,7 +265,9 @@ unsafe extern "C-unwind" fn render_layer(
     }));
     let tab = active_tab(window, context.app);
     unsafe { crate::call_timer::watch_updater(context.app, tab == Some(Tab::Updater)) };
-    if let Some(tab) = tab {
+    if crate::changelog::visible(window) {
+        catalog::render_changelog(output, window, context.app, true);
+    } else if let Some(tab) = tab {
         let close = catalog::render_dialog(output, tab, context.app);
         catalog::register_escape(window, context.app, tab, close);
     }

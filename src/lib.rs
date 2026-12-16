@@ -2,6 +2,7 @@
 
 mod addons;
 mod call_timer;
+mod changelog;
 mod client;
 mod composer_buttons;
 mod disable_call_idle;
@@ -207,6 +208,9 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
         let saved_theme = theme == "--saved-theme";
         settings::install_preview(base, client.build, saved_theme, background, modal)?;
         updater::start();
+        if let Err(error) = changelog::install(base, client.build, &prefs) {
+            let _ = writeln!(io::stderr().lock(), "Flarecord: update log: {error}");
+        }
         if saved_theme {
             live_theme::install(base, client.build, original, &desired)?;
         }

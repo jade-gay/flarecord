@@ -13,6 +13,8 @@ pub(crate) const BLOCK_TELEMETRY_ENV: &str = "FLARECORD_BLOCK_TELEMETRY";
 #[serde(default)]
 pub(crate) struct Preferences {
     pub theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_seen_version: Option<String>,
     pub muted_themes: BTreeMap<String, bool>,
     pub plugins: BTreeMap<String, PluginPreferences>,
 }
