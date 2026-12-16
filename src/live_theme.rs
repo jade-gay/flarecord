@@ -7,6 +7,7 @@ use std::sync::{OnceLock, RwLock};
 
 use serde_json::Value;
 
+use crate::client::NativeBuild;
 use crate::palette::{BACKGROUND_TOKENS, MODAL_BACKGROUND, is_rgb};
 use crate::preferences::Preferences;
 use crate::{PROT_READ, PROT_WRITE, apply_saved_theme, getpagesize, mprotect};
@@ -16,10 +17,6 @@ type Appearance = [Rgb; BACKGROUND_TOKENS.len()];
 type Palette = [Appearance; 4];
 type ColorTable = [u32; 0xbc4 / size_of::<u32>()];
 
-const SET_POOL_SLOT: usize = 0x18b56b00;
-const SET_GLOBAL_SLOT: usize = 0x18b56b08;
-const SET_POOL: usize = 0x1335a770;
-const SET_GLOBAL: usize = 0x13048170;
 const ABSENT: u64 = u64::MAX;
 
 #[derive(Clone, Copy)]
@@ -90,16 +87,25 @@ struct Applied {
 static NATIVE: OnceLock<LiveTheme> = OnceLock::new();
 static APPLIED: RwLock<Option<Applied>> = RwLock::new(None);
 
-pub(crate) fn install(base: usize, original: Vec<u8>, desired: &[u8]) -> io::Result<()> {
+pub(crate) fn install(
+    base: usize,
+    build: NativeBuild,
+    original: Vec<u8>,
+    desired: &[u8],
+) -> io::Result<()> {
     let stock = palette(&original)?;
     let startup = palette(desired)?;
-    let slot = ptr::with_exposed_provenance_mut::<usize>(base + SET_POOL_SLOT);
-    let global_slot = ptr::with_exposed_provenance_mut::<usize>(base + SET_GLOBAL_SLOT);
+    let slot =
+        ptr::with_exposed_provenance_mut::<usize>(base + build.offset(0x18b56b00, 0x19fb4c70));
+    let global_slot =
+        ptr::with_exposed_provenance_mut::<usize>(base + build.offset(0x18b56b08, 0x19fb4c78));
+    let original_pool = base + build.offset(0x1335a770, 0x140d8d10);
+    let original_global = base + build.offset(0x13048170, 0x13dbfdd0);
     let page_size = unsafe { getpagesize() } as usize;
     let page = ptr::with_exposed_provenance_mut(slot.addr() / page_size * page_size);
     // The verified call slots share a read-only page. Install before Phoenix starts.
     unsafe {
-        if slot.read() != base + SET_POOL || global_slot.read() != base + SET_GLOBAL {
+        if slot.read() != original_pool || global_slot.read() != original_global {
             return Err(io::Error::other("unexpected Mana theme call targets"));
         }
         if mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0 {
@@ -108,23 +114,29 @@ pub(crate) fn install(base: usize, original: Vec<u8>, desired: &[u8]) -> io::Res
         slot.write(set_pool as SetPool as usize);
         global_slot.write(set_global as SetGlobal as usize);
         if mprotect(page, page_size, PROT_READ) != 0 {
-            slot.write(base + SET_POOL);
-            global_slot.write(base + SET_GLOBAL);
+            slot.write(original_pool);
+            global_slot.write(original_global);
             return Err(io::Error::last_os_error());
         }
         NATIVE.get_or_init(|| LiveTheme {
             original,
             stock,
-            set_global: transmute::<usize, SetGlobal>(base + SET_GLOBAL),
-            set_pool: transmute::<usize, SetPool>(base + SET_POOL),
-            get_global: transmute::<usize, GetGlobal>(base + 0x13055e20),
-            sync_components: transmute::<usize, SyncComponents>(base + 0x13364300),
-            sync_pool: transmute::<usize, SyncPool>(base + 0x1335ab50),
-            notify_windows: transmute::<usize, NotifyWindows>(base + 0x13f32530),
-            notify_location: base + 0x184e2b00,
-            get_color: transmute::<usize, GetColor>(base + 0x13f537d1),
-            drop_layers: transmute::<usize, DropLayers>(base + 0x130c0a10),
-            allocate: transmute::<usize, Allocate>(base + 0xac9ac57),
+            set_global: transmute::<usize, SetGlobal>(original_global),
+            set_pool: transmute::<usize, SetPool>(original_pool),
+            get_global: transmute::<usize, GetGlobal>(base + build.offset(0x13055e20, 0x13dcdbf0)),
+            sync_components: transmute::<usize, SyncComponents>(
+                base + build.offset(0x13364300, 0x140e30e0),
+            ),
+            sync_pool: transmute::<usize, SyncPool>(base + build.offset(0x1335ab50, 0x140d90f0)),
+            notify_windows: transmute::<usize, NotifyWindows>(
+                base + build.offset(0x13f32530, 0x14ce1c60),
+            ),
+            notify_location: base + build.offset(0x184e2b00, 0x193ffff0),
+            get_color: transmute::<usize, GetColor>(base + build.offset(0x13f537d1, 0x14d06e0a)),
+            drop_layers: transmute::<usize, DropLayers>(
+                base + build.offset(0x130c0a10, 0x13e38d00),
+            ),
+            allocate: transmute::<usize, Allocate>(base + build.offset(0xac9ac57, 0xab6abdb)),
         });
     }
     *APPLIED.write().expect("live theme state") = Some(Applied {

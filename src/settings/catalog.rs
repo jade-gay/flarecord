@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use self::native::{Div, Native};
 use super::{Tab, page};
 use crate::addons::{Source, plugins, themes};
+use crate::client::NativeBuild;
 use crate::composer_buttons;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
@@ -124,11 +125,12 @@ thread_local! {
 
 pub(super) fn prepare(
     base: usize,
+    build: NativeBuild,
     saved_theme: bool,
     background: Option<[u8; 3]>,
     dialog_color: Option<[u8; 3]>,
 ) {
-    NATIVE.get_or_init(|| Native::new(base, background));
+    NATIVE.get_or_init(|| Native::new(base, build, background));
     USES_SAVED_THEME.get_or_init(|| saved_theme);
     DIALOG_COLOR.get_or_init(|| dialog_color.unwrap_or([38, 42, 46]));
 }

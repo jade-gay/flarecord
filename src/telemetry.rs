@@ -4,10 +4,9 @@ use std::ptr;
 use std::slice;
 use std::sync::OnceLock;
 
+use crate::client::NativeBuild;
 use crate::{PROT_READ, PROT_WRITE, getpagesize, mprotect};
 
-const SEND_SLOT: usize = 0x187fee18;
-const SEND_REQUEST: usize = 0x16dd7835;
 const REQUEST_URL: usize = 0xb0;
 
 #[repr(C)]
@@ -28,8 +27,13 @@ type SendRequest = unsafe extern "C-unwind" fn(*const c_void, *mut c_void) -> Se
 
 static ORIGINAL_SEND: OnceLock<SendRequest> = OnceLock::new();
 
-pub(crate) fn install(base: usize) -> io::Result<()> {
-    let address = base + SEND_SLOT;
+pub(crate) fn install(base: usize, build: NativeBuild) -> io::Result<()> {
+    let (send_slot, send_request_target) = match build {
+        NativeBuild::V101321 => (0x187fee18, 0x16dd7835),
+        NativeBuild::V101652 => (0x19ca6030, 0x18160541),
+        NativeBuild::Unknown => return Err(io::Error::other("unverified Phoenix transport")),
+    };
+    let address = base + send_slot;
     let slot = ptr::with_exposed_provenance_mut::<SendRequest>(address);
     let page_size = unsafe { getpagesize() } as usize;
     let page = ptr::with_exposed_provenance_mut(address / page_size * page_size);
@@ -37,7 +41,7 @@ pub(crate) fn install(base: usize) -> io::Result<()> {
     // The checked build has a single resolved slot for this transport method.
     // The preload constructor runs before Phoenix starts its network workers.
     unsafe {
-        if slot.cast::<usize>().read() != base + SEND_REQUEST {
+        if slot.cast::<usize>().read() != base + send_request_target {
             return Err(io::Error::other("unexpected Phoenix HTTP transport target"));
         }
         if mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0 {

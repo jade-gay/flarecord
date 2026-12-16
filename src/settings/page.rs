@@ -6,23 +6,11 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use super::{Tab, catalog};
+use crate::client::NativeBuild;
 use crate::{PROT_READ, PROT_WRITE, getpagesize, mprotect};
 
-const SECTION_SLOT: usize = 0x188f4640;
-const SECTION_RENDER: usize = 0xab7f578;
-const LAYER_SLOT: usize = 0x18a847f0;
-const LAYER_RENDER: usize = 0xfdd7051;
-const SIDEBAR_ONCE_SLOT: usize = 0x17f37608;
-const SIDEBAR_MUT_SLOT: usize = 0x17f37610;
-const SIDEBAR_ONCE: usize = 0xac55ac9;
-const SIDEBAR_UPDATE: usize = 0xac175cb;
-const CLONE_ENTITY: usize = 0x140ef4a0;
-const DROP_ENTITY_WEAK: usize = 0xf0dc080;
-const SET_PAGE: usize = 0xac635ba;
-const CURRENT_PAGE: usize = 0x65c;
-// The supported build already reserves this normally hidden Phoenix page.
+// Phoenix reserves this normally hidden page in both verified layouts.
 const CARRIER_PAGE: u8 = 25;
-const NOTIFY: usize = 0x14137970;
 
 #[repr(C)]
 struct Context {
@@ -82,6 +70,7 @@ struct Page {
     set_page: SetPage,
     notify: Notify,
     render_catalog: RenderCatalog,
+    current_page: usize,
 }
 
 static PAGE: OnceLock<Page> = OnceLock::new();
@@ -107,15 +96,33 @@ thread_local! {
     static SELECTION: Cell<Option<Selection>> = const { Cell::new(None) };
 }
 
-pub(super) fn prepare(base: usize) -> io::Result<()> {
-    for (offset, original) in [
-        (SECTION_SLOT, SECTION_RENDER),
-        (LAYER_SLOT, LAYER_RENDER),
-        (SIDEBAR_ONCE_SLOT, SIDEBAR_ONCE),
-        (SIDEBAR_MUT_SLOT, SIDEBAR_UPDATE),
-    ] {
-        let slot = ptr::with_exposed_provenance::<usize>(base + offset);
-        if unsafe { slot.read() } != base + original {
+fn slots(base: usize, build: NativeBuild) -> [(usize, usize); 4] {
+    [
+        (
+            build.offset(0x188f4640, 0x19da1f80),
+            build.offset(0xab7f578, 0xa5f56f1),
+        ),
+        (
+            build.offset(0x18a847f0, 0x19efbd18),
+            build.offset(0xfdd7051, 0x103e03ce),
+        ),
+        (
+            build.offset(0x17f37608, 0x193f0a78),
+            build.offset(0xac55ac9, 0xa6d9ae3),
+        ),
+        (
+            build.offset(0x17f37610, 0x193f0a80),
+            build.offset(0xac175cb, 0xa691de6),
+        ),
+    ]
+    .map(|(slot, target)| (base + slot, base + target))
+}
+
+pub(super) fn prepare(base: usize, build: NativeBuild) -> io::Result<()> {
+    let slots = slots(base, build);
+    for (address, original) in slots {
+        let slot = ptr::with_exposed_provenance::<usize>(address);
+        if unsafe { slot.read() } != original {
             return Err(io::Error::other(
                 "unexpected settings navigation call target",
             ));
@@ -124,34 +131,44 @@ pub(super) fn prepare(base: usize) -> io::Result<()> {
     // Each address and signature belongs to the build checked by the loader.
     PAGE.get_or_init(|| unsafe {
         Page {
-            render: std::mem::transmute::<usize, Render>(base + SECTION_RENDER),
-            render_layer: std::mem::transmute::<usize, RenderLayer>(base + LAYER_RENDER),
-            sidebar_update: std::mem::transmute::<usize, SidebarUpdate>(base + SIDEBAR_UPDATE),
-            clone_entity: std::mem::transmute::<usize, CloneEntity>(base + CLONE_ENTITY),
-            drop_entity_weak: std::mem::transmute::<usize, DropEntityWeak>(base + DROP_ENTITY_WEAK),
-            set_page: std::mem::transmute::<usize, SetPage>(base + SET_PAGE),
-            notify: std::mem::transmute::<usize, Notify>(base + NOTIFY),
+            render: std::mem::transmute::<usize, Render>(slots[0].1),
+            render_layer: std::mem::transmute::<usize, RenderLayer>(slots[1].1),
+            sidebar_update: std::mem::transmute::<usize, SidebarUpdate>(slots[3].1),
+            clone_entity: std::mem::transmute::<usize, CloneEntity>(
+                base + build.offset(0x140ef4a0, 0x150a4810),
+            ),
+            drop_entity_weak: std::mem::transmute::<usize, DropEntityWeak>(
+                base + build.offset(0xf0dc080, 0xbae13d0),
+            ),
+            set_page: std::mem::transmute::<usize, SetPage>(
+                base + build.offset(0xac635ba, 0xa6ead44),
+            ),
+            notify: std::mem::transmute::<usize, Notify>(
+                base + build.offset(0x14137970, 0x150ecc30),
+            ),
             render_catalog: catalog::render,
+            current_page: build.offset(0x65c, 0x614),
         }
     });
     Ok(())
 }
 
-pub(super) fn install(base: usize) -> io::Result<()> {
-    let section = base + SECTION_SLOT;
+pub(super) fn install(base: usize, build: NativeBuild) -> io::Result<()> {
+    let [
+        (section, original_section),
+        (layer, original_layer),
+        (once, _),
+        (update, _),
+    ] = slots(base, build);
     replace_slots(&[(section, render_section as *const () as usize)])?;
-    let layer = base + LAYER_SLOT;
     if let Err(error) = replace_slots(&[(layer, render_layer as *const () as usize)]) {
-        replace_slots(&[(section, base + SECTION_RENDER)])?;
+        replace_slots(&[(section, original_section)])?;
         return Err(error);
     }
     let sidebar = update_sidebar as *const () as usize;
-    if let Err(error) = replace_slots(&[
-        (base + SIDEBAR_ONCE_SLOT, sidebar),
-        (base + SIDEBAR_MUT_SLOT, sidebar),
-    ]) {
-        replace_slots(&[(layer, base + LAYER_RENDER)])?;
-        replace_slots(&[(section, base + SECTION_RENDER)])?;
+    if let Err(error) = replace_slots(&[(once, sidebar), (update, sidebar)]) {
+        replace_slots(&[(layer, original_layer)])?;
+        replace_slots(&[(section, original_section)])?;
         return Err(error);
     }
     Ok(())
@@ -268,7 +285,7 @@ unsafe extern "C-unwind" fn render_section(
         index: context.entity.index,
     };
     VIEW.set(Some(view));
-    let native_page = unsafe { section.host.cast::<u8>().add(CURRENT_PAGE).read() };
+    let native_page = unsafe { section.host.cast::<u8>().add(page.current_page).read() };
 
     if let Some(selection) = PENDING.get().filter(|selection| selection.view == view) {
         unsafe { select_page(page, selection, section.host, section.context) };
@@ -328,7 +345,7 @@ fn notify_view(page: &Page, view: View) {
 unsafe fn select_page(page: &Page, selection: Selection, host: *mut c_void, context: *mut Context) {
     PENDING.set(None);
     SELECTION.set(Some(selection));
-    if unsafe { host.cast::<u8>().add(CURRENT_PAGE).read() } != CARRIER_PAGE {
+    if unsafe { host.cast::<u8>().add(page.current_page).read() } != CARRIER_PAGE {
         unsafe { (page.set_page)(host, CARRIER_PAGE, context) };
     }
 }
@@ -337,6 +354,8 @@ unsafe fn select_page(page: &Page, selection: Selection, host: *mut c_void, cont
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU8, Ordering};
+
+    const CURRENT_PAGE: usize = 0x65c;
 
     static NOTIFIED: AtomicU8 = AtomicU8::new(0);
     static NATIVE: AtomicU8 = AtomicU8::new(0);
@@ -354,6 +373,7 @@ mod tests {
                 set_page,
                 notify,
                 render_catalog,
+                current_page: CURRENT_PAGE,
             })
             .is_ok()
         );

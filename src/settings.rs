@@ -14,15 +14,10 @@ enum Tab {
     Themes,
 }
 
+use crate::client::NativeBuild;
 use crate::{PROT_READ, PROT_WRITE, getpagesize, mprotect};
 
 // These addresses and types apply only to the checked Phoenix build.
-const SIDEBAR_CALL_SLOT: usize = 0x18a51a30;
-const SIDEBAR_RENDER: usize = 0xfd97a82;
-const GROW_SIDEBAR_ROWS: usize = 0x119e4340;
-const MAKE_CATEGORY: usize = 0xaccd998;
-const LOWER_SIDEBAR_ENTRY: usize = 0xf37734c;
-const MAKE_NAVIGATION_ROW: usize = 0xab9c711;
 const HOST_SEPARATOR: u32 = 7;
 const ROW_SEPARATOR: u32 = 8;
 const CATEGORY: &str = "Flarecord";
@@ -247,19 +242,20 @@ static PREVIEW: OnceLock<Preview> = OnceLock::new();
 
 pub fn install_preview(
     base: usize,
+    build: NativeBuild,
     saved_theme: bool,
     background: Option<[u8; 3]>,
     dialog_color: Option<[u8; 3]>,
 ) -> io::Result<()> {
-    let address = base + SIDEBAR_CALL_SLOT;
+    let address = base + build.offset(0x18a51a30, 0x19eef458);
     let slot = ptr::with_exposed_provenance_mut::<RenderSidebar>(address);
     // The verified build has one call through this resolved, read-only slot.
-    if unsafe { slot.cast::<usize>().read() } != base + SIDEBAR_RENDER {
+    if unsafe { slot.cast::<usize>().read() } != base + build.offset(0xfd97a82, 0x103985c0) {
         return Err(io::Error::other("unexpected settings sidebar call target"));
     }
 
-    catalog::prepare(base, saved_theme, background, dialog_color);
-    page::prepare(base)?;
+    catalog::prepare(base, build, saved_theme, background, dialog_color);
+    page::prepare(base, build)?;
     let page_size = unsafe { getpagesize() } as usize;
     let page = ptr::with_exposed_provenance_mut(address / page_size * page_size);
     // SAFETY: The library constructor runs before Phoenix starts rendering.
@@ -268,19 +264,25 @@ pub fn install_preview(
         if mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0 {
             return Err(io::Error::last_os_error());
         }
-        if let Err(error) = page::install(base) {
+        if let Err(error) = page::install(base, build) {
             mprotect(page, page_size, PROT_READ);
             return Err(error);
         }
         let original = slot.read();
         PREVIEW.get_or_init(|| Preview {
             render: original,
-            grow: std::mem::transmute::<usize, GrowRows>(base + GROW_SIDEBAR_ROWS),
-            make_category: std::mem::transmute::<usize, MakeCategory>(base + MAKE_CATEGORY),
-            make_navigation_row: std::mem::transmute::<usize, MakeNavigationRow>(
-                base + MAKE_NAVIGATION_ROW,
+            grow: std::mem::transmute::<usize, GrowRows>(
+                base + build.offset(0x119e4340, 0xc31af90),
             ),
-            lower_entry: std::mem::transmute::<usize, LowerEntry>(base + LOWER_SIDEBAR_ENTRY),
+            make_category: std::mem::transmute::<usize, MakeCategory>(
+                base + build.offset(0xaccd998, 0xa75e416),
+            ),
+            make_navigation_row: std::mem::transmute::<usize, MakeNavigationRow>(
+                base + build.offset(0xab9c711, 0xa615ca2),
+            ),
+            lower_entry: std::mem::transmute::<usize, LowerEntry>(
+                base + build.offset(0xf37734c, 0x10013606),
+            ),
         });
         slot.write(render_with_category);
         if mprotect(page, page_size, PROT_READ) != 0 {

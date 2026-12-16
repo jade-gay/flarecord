@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 mod addons;
+mod client;
 mod composer_buttons;
 mod live_theme;
 mod palette;
@@ -14,13 +15,10 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::{process, ptr, slice};
 
-use palette::{
-    BACKGROUND_TOKENS, MODAL_BACKGROUND, PALETTE_OFFSET, PALETTE_SIZE, apply_colors, is_rgb,
-    read_palette, recolor_palette,
-};
+use client::{Client, NativeBuild, Palette};
+use palette::{BACKGROUND_TOKENS, MODAL_BACKGROUND, apply_colors, is_rgb, recolor_palette};
 
 const AT_PHDR: c_ulong = 3;
-const PROGRAM_HEADERS_OFFSET: usize = 0x40;
 const PROT_READ: c_int = 1;
 const PROT_WRITE: c_int = 2;
 
@@ -35,40 +33,41 @@ unsafe extern "C" {
 static INITIALIZE: extern "C" fn() = initialize;
 
 extern "C" fn initialize() {
-    // The dynamic loader inherits its environment in helpers Phoenix spawns.
-    // Apply the theme in the process the launcher exec'd.
+    // A manual launch applies only to the process the launcher exec'd.
+    // An installed launch is identified by the executable's own dependency.
     let requested_pid = env::var("FLARECORD_LAUNCH_PID")
         .ok()
         .and_then(|pid| pid.parse().ok());
-    if requested_pid != Some(process::id()) {
-        return;
-    }
-    let Some(theme) = env::var("FLARECORD_BACKGROUND")
-        .ok()
-        .filter(|color| color == "--saved-theme" || is_rgb(color.as_bytes()))
-    else {
-        return;
+    let manual = requested_pid == Some(process::id());
+    let theme = if manual {
+        let Some(theme) = env::var("FLARECORD_BACKGROUND")
+            .ok()
+            .filter(|color| color == "--saved-theme" || is_rgb(color.as_bytes()))
+        else {
+            return;
+        };
+        theme
+    } else {
+        "--saved-theme".to_owned()
     };
-    if let Err(error) = apply_background(&theme) {
+    let client = File::open("/proc/self/exe").and_then(|file| Client::read(&file));
+    let result = match client {
+        Ok(client) if manual || client.installed => apply_background(client, &theme, !manual),
+        Err(error) if manual => Err(error),
+        _ => return,
+    };
+    if let Err(error) = result {
         let _ = writeln!(io::stderr().lock(), "Flarecord: {error}");
     }
 }
 
-fn apply_background(theme: &str) -> io::Result<()> {
-    let original = read_palette(&File::open("/proc/self/exe")?)?;
-    // The checked build maps its ELF program headers at base + 0x40 and
-    // the palette at base + its file offset in the first, read-only LOAD.
+fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::Result<()> {
+    // The on-disk PT_PHDR gives the link-time address of the same headers
+    // whose live address the kernel supplies in the auxiliary vector.
     let headers = unsafe { getauxval(AT_PHDR) } as usize;
     let base = headers
-        .checked_sub(PROGRAM_HEADERS_OFFSET)
+        .checked_sub(client.phdr)
         .ok_or_else(|| io::Error::other("missing Phoenix load address"))?;
-    if env::var_os(preferences::BLOCK_TELEMETRY_ENV).is_some_and(|flag| flag == "1")
-        && let Err(error) = telemetry::install(base)
-    {
-        let _ = writeln!(io::stderr().lock(), "Flarecord: Block Telemetry: {error}");
-        process::exit(1);
-    }
-    let mut desired = original.clone();
     let prefs = match preferences::Preferences::load() {
         Ok(prefs) => prefs,
         Err(error) => {
@@ -76,32 +75,105 @@ fn apply_background(theme: &str) -> io::Result<()> {
             preferences::Preferences::default()
         }
     };
+    let block_telemetry = if installed_launch {
+        prefs
+            .plugins
+            .get(preferences::BLOCK_TELEMETRY_ID)
+            .is_some_and(|plugin| plugin.enabled)
+    } else {
+        env::var_os(preferences::BLOCK_TELEMETRY_ENV).is_some_and(|flag| flag == "1")
+    };
+    if block_telemetry {
+        if let Err(error) = telemetry::install(base, client.build) {
+            let _ = writeln!(io::stderr().lock(), "Flarecord: Block Telemetry: {error}");
+            process::exit(1);
+        }
+        if installed_launch {
+            // This constructor runs during loader initialization, before
+            // Phoenix starts its application and reads the crash report setting.
+            unsafe { env::set_var("DISCORD_DESKTOP_CRASH_REPORTS", "0") };
+        }
+    }
+    let settings_preview = installed_launch
+        || env::var_os("FLARECORD_SETTINGS_PREVIEW").is_some_and(|flag| flag == "1");
+    let native_preview = settings_preview && client.build != NativeBuild::Unknown;
+    let palette = client
+        .palette
+        .and_then(|palette| paint_theme(base, palette, theme, &prefs));
+    if let Err(error) = &palette {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: startup theme skipped: {error}"
+        );
+    }
+    let composer_plugin = prefs.plugins.get(composer_buttons::ID);
+    if (native_preview || composer_plugin.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = composer_buttons::install(base, client.build, composer_plugin)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            composer_buttons::NAME
+        );
+    }
+    if settings_preview && !native_preview {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: the native Settings preview requires a verified layout for this Phoenix build"
+        );
+        return Ok(());
+    }
+    if native_preview && let Ok((original, desired)) = palette {
+        let changed_color = |token| {
+            palette_color(&desired, token)
+                .filter(|color| Some(*color) != palette_color(&original, token))
+        };
+        let background = BACKGROUND_TOKENS[..MODAL_BACKGROUND]
+            .iter()
+            .find_map(|&token| changed_color(token));
+        let modal = changed_color(BACKGROUND_TOKENS[MODAL_BACKGROUND]);
+        let saved_theme = theme == "--saved-theme";
+        settings::install_preview(base, client.build, saved_theme, background, modal)?;
+        if saved_theme {
+            live_theme::install(base, client.build, original, &desired)?;
+        }
+    }
+    Ok(())
+}
+
+fn paint_theme(
+    base: usize,
+    palette: Palette,
+    theme: &str,
+    prefs: &preferences::Preferences,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let original = palette.bytes;
+    let mut desired = original.clone();
     if theme == "--saved-theme" {
-        if let Err(error) = apply_saved_theme(&mut desired, &prefs) {
+        if let Err(error) = apply_saved_theme(&mut desired, prefs) {
             let _ = writeln!(io::stderr().lock(), "Flarecord: {error}");
             desired.clone_from(&original);
         }
     } else {
         recolor_palette(&mut desired, theme.as_bytes(), true)?;
     }
-
-    let address = base + PALETTE_OFFSET as usize;
+    let address = base
+        .checked_add(palette.address)
+        .ok_or_else(|| io::Error::other("invalid mapped Mana address"))?;
     let mapped = ptr::with_exposed_provenance_mut::<u8>(address);
-    // SAFETY: AT_PHDR locates the main executable, whose on-disk build and
-    // palette range were checked above. The slice is only used before writing.
-    if unsafe { slice::from_raw_parts(mapped, PALETTE_SIZE) } != original {
+    // The ELF locator checked that this entire file range is in a read-only
+    // LOAD, and the kernel's AT_PHDR identifies that executable's mapping.
+    if unsafe { slice::from_raw_parts(mapped, original.len()) } != original {
         return Err(io::Error::other(
             "the mapped Mana palette differs from disk",
         ));
     }
-
-    let page_size = unsafe { getpagesize() } as usize;
-    let start = address / page_size * page_size;
-    let end = (address + PALETTE_SIZE).div_ceil(page_size) * page_size;
-    let pages = ptr::with_exposed_provenance_mut(start);
-    // SAFETY: These pages are in a private read-only data mapping of Phoenix.
-    // The constructor runs before Phoenix starts reading its theme.
     if desired != original {
+        let page_size = unsafe { getpagesize() } as usize;
+        let start = address / page_size * page_size;
+        let end = (address + desired.len()).div_ceil(page_size) * page_size;
+        let pages = ptr::with_exposed_provenance_mut(start);
+        // The private mapping has no readers yet. The on-disk ELF is untouched.
         unsafe {
             if mprotect(pages, end - start, PROT_READ | PROT_WRITE) != 0 {
                 return Err(io::Error::last_os_error());
@@ -112,34 +184,7 @@ fn apply_background(theme: &str) -> io::Result<()> {
             }
         }
     }
-    let settings_preview =
-        env::var_os("FLARECORD_SETTINGS_PREVIEW").is_some_and(|flag| flag == "1");
-    let composer_plugin = prefs.plugins.get(composer_buttons::ID);
-    if (settings_preview || composer_plugin.is_some_and(|plugin| plugin.enabled))
-        && let Err(error) = composer_buttons::install(base, composer_plugin)
-    {
-        let _ = writeln!(
-            io::stderr().lock(),
-            "Flarecord: {}: {error}",
-            composer_buttons::NAME
-        );
-    }
-    if settings_preview {
-        let changed_color = |token| {
-            palette_color(&desired, token)
-                .filter(|color| Some(*color) != palette_color(&original, token))
-        };
-        let background = BACKGROUND_TOKENS[..MODAL_BACKGROUND]
-            .iter()
-            .find_map(|&token| changed_color(token));
-        let modal = changed_color(BACKGROUND_TOKENS[MODAL_BACKGROUND]);
-        let saved_theme = theme == "--saved-theme";
-        settings::install_preview(base, saved_theme, background, modal)?;
-        if saved_theme {
-            live_theme::install(base, original, &desired)?;
-        }
-    }
-    Ok(())
+    Ok((original, desired))
 }
 
 fn palette_color(palette: &[u8], token: &str) -> Option<[u8; 3]> {

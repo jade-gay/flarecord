@@ -4,6 +4,7 @@ use std::ptr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use crate::client::NativeBuild;
 use crate::preferences::{PluginPreferences, Preferences};
 use crate::{PROT_READ, PROT_WRITE, getpagesize, mprotect};
 
@@ -12,15 +13,9 @@ pub(crate) const NAME: &str = "Hide Composer Buttons";
 pub(crate) const DESCRIPTION: &str =
     "Hide the Nitro gift, GIF, sticker, emoji, and Apps & Commands buttons in the message box.";
 
-const REGISTER_SLOT: usize = 0x18951e68;
-const REGISTER_BUTTON: usize = 0xf40ee94;
-const REFRESH_SLOT: usize = 0x18b72660;
-const REFRESH_WINDOWS: usize = 0x1412bfc0;
-
 pub(crate) struct Button {
     pub key: &'static str,
     pub label: &'static str,
-    render: usize,
     wrapper: RenderButton,
 }
 
@@ -29,31 +24,26 @@ pub(crate) const BUTTONS: [Button; 5] = [
     Button {
         key: "gift",
         label: "Hide Nitro gift button",
-        render: 0xbd6e226,
         wrapper: render_button::<0>,
     },
     Button {
         key: "gif",
         label: "Hide GIF button",
-        render: 0xcf09d01,
         wrapper: render_button::<1>,
     },
     Button {
         key: "sticker",
         label: "Hide sticker button",
-        render: 0xcf0acd9,
         wrapper: render_button::<2>,
     },
     Button {
         key: "emoji",
         label: "Hide emoji button",
-        render: 0xcf0a461,
         wrapper: render_button::<3>,
     },
     Button {
         key: "apps",
         label: "Hide Apps & Commands button",
-        render: 0xdc3c881,
         wrapper: render_button::<4>,
     },
 ];
@@ -69,7 +59,7 @@ type RegisterButton = unsafe extern "C-unwind" fn(*mut c_void, RenderButton, u8,
 type RefreshWindows = unsafe extern "C-unwind" fn(*mut c_void);
 
 struct Registration {
-    base: usize,
+    renderers: [usize; BUTTONS.len()],
     original: RegisterButton,
     refresh_windows: RefreshWindows,
     hidden: AtomicU8,
@@ -90,22 +80,43 @@ fn hidden_buttons(preferences: Option<&PluginPreferences>) -> u8 {
     hidden
 }
 
-pub(crate) fn install(base: usize, preferences: Option<&PluginPreferences>) -> io::Result<()> {
-    let address = base + REGISTER_SLOT;
+pub(crate) fn install(
+    base: usize,
+    build: NativeBuild,
+    preferences: Option<&PluginPreferences>,
+) -> io::Result<()> {
+    let (register_slot, register, refresh_slot, refresh, renderers) = match build {
+        NativeBuild::V101321 => (
+            0x18951e68,
+            0xf40ee94,
+            0x18b72660,
+            0x1412bfc0,
+            [0xbd6e226, 0xcf09d01, 0xcf0acd9, 0xcf0a461, 0xdc3c881],
+        ),
+        NativeBuild::V101652 => (
+            0x19df63a0,
+            0xf44cbea,
+            0x19fcedb8,
+            0x150e1280,
+            [0xbae4b66, 0xce3e40a, 0xce3f618, 0xce3ebf4, 0xddb3d19],
+        ),
+        NativeBuild::Unknown => return Err(io::Error::other("unverified Phoenix composer")),
+    };
+    let address = base + register_slot;
     let slot = ptr::with_exposed_provenance_mut::<RegisterButton>(address);
-    let refresh_slot = ptr::with_exposed_provenance::<RefreshWindows>(base + REFRESH_SLOT);
+    let refresh_slot = ptr::with_exposed_provenance::<RefreshWindows>(base + refresh_slot);
     let page_size = unsafe { getpagesize() } as usize;
     let page = ptr::with_exposed_provenance_mut(address / page_size * page_size);
 
     // The launcher has checked the build. This resolved slot is in RELRO and
     // the constructor runs before Phoenix registers the composer renderers.
     unsafe {
-        if slot.cast::<usize>().read() != base + REGISTER_BUTTON {
+        if slot.cast::<usize>().read() != base + register {
             return Err(io::Error::other(
                 "unexpected composer button registration target",
             ));
         }
-        if refresh_slot.cast::<usize>().read() != base + REFRESH_WINDOWS {
+        if refresh_slot.cast::<usize>().read() != base + refresh {
             return Err(io::Error::other("unexpected GPUI window refresh target"));
         }
         if mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0 {
@@ -120,7 +131,7 @@ pub(crate) fn install(base: usize, preferences: Option<&PluginPreferences>) -> i
             return Err(error);
         }
         REGISTRATION.get_or_init(|| Registration {
-            base,
+            renderers: renderers.map(|offset| base + offset),
             original,
             refresh_windows: refresh_slot.read(),
             hidden: AtomicU8::new(hidden_buttons(preferences)),
@@ -142,10 +153,12 @@ unsafe extern "C-unwind" fn register_button(
 
 impl Registration {
     fn wrapper(&self, kind: u8, render: RenderButton) -> RenderButton {
-        BUTTONS
-            .get(usize::from(kind))
-            .filter(|button| self.base + button.render == render as usize)
-            .map_or(render, |button| button.wrapper)
+        let kind = usize::from(kind);
+        if self.renderers.get(kind) == Some(&(render as usize)) {
+            BUTTONS[kind].wrapper
+        } else {
+            render
+        }
     }
 
     unsafe fn publish(&self, app: *mut c_void, hidden: u8) {
@@ -183,7 +196,7 @@ unsafe extern "C-unwind" fn render_button<const KIND: usize>(
 ) -> *mut usize {
     let registration = REGISTRATION.get().expect("installed composer plugin");
     if registration.hidden.load(Ordering::Relaxed) & (1 << KIND) == 0 {
-        let address = registration.base + BUTTONS[KIND].render;
+        let address = registration.renderers[KIND];
         // Registration matched the original function for this kind.
         let original = unsafe { std::mem::transmute::<usize, RenderButton>(address) };
         return unsafe { original(output, composer, props, window, context) };
@@ -201,7 +214,7 @@ mod tests {
     #[test]
     fn renders_again_after_toggling_visibility() {
         let registration = REGISTRATION.get_or_init(|| Registration {
-            base: stub_button as RenderButton as usize - BUTTONS[0].render,
+            renderers: [stub_button as RenderButton as usize, 0, 0, 0, 0],
             original: register_button,
             refresh_windows: count_refresh,
             hidden: AtomicU8::new(0),

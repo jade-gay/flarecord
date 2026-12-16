@@ -1,16 +1,4 @@
-use std::fs::File;
 use std::io;
-use std::os::unix::fs::FileExt;
-
-// Discord Phoenix 2.0.101321 for Linux x86-64. The GNU build ID and the
-// embedded Mana JSON are both in the read-only part of this ELF.
-const BUILD_ID_OFFSET: u64 = 0x32c;
-const BUILD_ID: [u8; 20] = [
-    0x26, 0xe9, 0xf2, 0x36, 0x45, 0x2a, 0x9e, 0x79, 0x54, 0xf2, 0x9f, 0xdb, 0x32, 0x6c, 0x02, 0xc4,
-    0xd2, 0x9a, 0xda, 0x31,
-];
-pub const PALETTE_OFFSET: u64 = 0x5c7922d;
-pub const PALETTE_SIZE: usize = 0x3693e;
 pub const BACKGROUND_TOKENS: [&str; 5] = [
     "background-base-low",
     "background-base-lower",
@@ -72,25 +60,6 @@ pub fn apply_colors(palette: &mut [u8], colors: BackgroundColors, muted: bool) -
         }
     }
     Ok(())
-}
-
-pub fn read_palette(file: &File) -> io::Result<Vec<u8>> {
-    let mut elf = [0; 4];
-    file.read_exact_at(&mut elf, 0)?;
-    let mut build_id = [0; BUILD_ID.len()];
-    file.read_exact_at(&mut build_id, BUILD_ID_OFFSET)?;
-    if &elf != b"\x7fELF" || build_id != BUILD_ID {
-        return Err(io::Error::other(
-            "expected Discord Phoenix 2.0.101321 for Linux x86-64",
-        ));
-    }
-
-    let mut palette = vec![0; PALETTE_SIZE];
-    file.read_exact_at(&mut palette, PALETTE_OFFSET)?;
-    if !palette.starts_with(b"{\n  \"name\": \"Mana\",") {
-        return Err(io::Error::other("could not find the embedded Mana palette"));
-    }
-    Ok(palette)
 }
 
 #[cfg(test)]

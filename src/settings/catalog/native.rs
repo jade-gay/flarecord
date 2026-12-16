@@ -5,6 +5,7 @@ use std::ptr;
 use std::cell::Cell;
 
 use super::{FILTER_DISMISS, close_dialog, dispatch};
+use crate::client::NativeBuild;
 use crate::settings::StaticText;
 
 const FULL_WIDTH: u64 = 0x3f80_0000_0000_0002;
@@ -94,8 +95,20 @@ type StringElement = unsafe extern "C-unwind" fn(*mut Element, *const StaticText
 type PushElement = unsafe extern "C-unwind" fn(*mut c_void, *mut Element);
 type DivElement = unsafe extern "C-unwind" fn(*mut c_void, *mut Div) -> *mut c_void;
 type Allocate = unsafe extern "C-unwind" fn(usize, usize) -> *mut u8;
-type PushPress =
-    unsafe extern "C-unwind" fn(*mut c_void, *mut u64, *const CallbackTable<MousePress>);
+#[repr(C)]
+struct PressListener {
+    data: *mut u64,
+    callback: *const CallbackTable<MousePress>,
+}
+
+#[repr(C)]
+struct PressListeners {
+    capacity: usize,
+    data: *mut PressListener,
+    len: usize,
+}
+
+type GrowPressListeners = unsafe extern "C-unwind" fn(*mut PressListeners);
 type IsHovered = unsafe extern "C-unwind" fn(*const c_void, *const c_void) -> bool;
 type BuildDismiss = unsafe extern "C-unwind" fn(
     *mut Dismiss,
@@ -124,7 +137,7 @@ pub(super) struct Native {
     push_element: PushElement,
     finish: DivElement,
     allocate: Allocate,
-    push_press: PushPress,
+    grow_press: GrowPressListeners,
     is_hovered: IsHovered,
     build_dismiss: BuildDismiss,
     register_dismiss: RegisterDismiss,
@@ -289,30 +302,50 @@ impl Native {
         }
     }
 
-    pub(super) fn new(base: usize, background: Option<[u8; 3]>) -> Self {
+    pub(super) fn new(base: usize, build: NativeBuild, background: Option<[u8; 3]>) -> Self {
         // The launcher and loader have both verified the Phoenix build.
         unsafe {
             Self {
                 colors: CatalogColors::new(background),
-                caller: base + 0x17f48c40,
-                new_div: transmute::<usize, NewDiv>(base + 0x141a6f30),
-                flex: transmute::<usize, TransformDiv>(base + 0x141ebd50),
-                column: transmute::<usize, TransformDiv>(base + 0x141ec070),
-                name: transmute::<usize, NameDiv>(base + 0x13d8faa0),
-                style: transmute::<usize, DivStyle>(base + 0x141cca40),
-                child: transmute::<usize, ChildDiv>(base + 0x14065da0),
-                child_button: transmute::<usize, ChildButton>(base + 0x10b01814),
-                button: transmute::<usize, NewButton>(base + 0x1254f87c),
-                new_switch: transmute::<usize, NewSwitch>(base + 0x10774c63),
-                switch_div: transmute::<usize, SwitchDiv>(base + 0xab84d0b),
-                string_element: transmute::<usize, StringElement>(base + 0x13fa4250),
-                push_element: transmute::<usize, PushElement>(base + 0x140611a0),
-                finish: transmute::<usize, DivElement>(base + 0x141ec200),
-                allocate: transmute::<usize, Allocate>(base + 0xac9ac57),
-                push_press: transmute::<usize, PushPress>(base + 0xfd45484),
-                is_hovered: transmute::<usize, IsHovered>(base + 0x14147060),
-                build_dismiss: transmute::<usize, BuildDismiss>(base + 0xaba788d),
-                register_dismiss: transmute::<usize, RegisterDismiss>(base + 0x132946c0),
+                caller: base + build.offset(0x17f48c40, 0x193ffff0),
+                new_div: transmute::<usize, NewDiv>(base + build.offset(0x141a6f30, 0x1515c0f0)),
+                flex: transmute::<usize, TransformDiv>(base + build.offset(0x141ebd50, 0x151a0ee0)),
+                column: transmute::<usize, TransformDiv>(
+                    base + build.offset(0x141ec070, 0x151a1200),
+                ),
+                name: transmute::<usize, NameDiv>(base + build.offset(0x13d8faa0, 0x14b0c0c0)),
+                style: transmute::<usize, DivStyle>(base + build.offset(0x141cca40, 0x15181c40)),
+                child: transmute::<usize, ChildDiv>(base + build.offset(0x14065da0, 0x1501b400)),
+                child_button: transmute::<usize, ChildButton>(
+                    base + build.offset(0x10b01814, 0x11882cb8),
+                ),
+                button: transmute::<usize, NewButton>(base + build.offset(0x1254f87c, 0x132edff3)),
+                new_switch: transmute::<usize, NewSwitch>(
+                    base + build.offset(0x10774c63, 0x11394f42),
+                ),
+                switch_div: transmute::<usize, SwitchDiv>(
+                    base + build.offset(0xab84d0b, 0xa6290fa),
+                ),
+                string_element: transmute::<usize, StringElement>(
+                    base + build.offset(0x13fa4250, 0x14f58570),
+                ),
+                push_element: transmute::<usize, PushElement>(
+                    base + build.offset(0x140611a0, 0x150166d0),
+                ),
+                finish: transmute::<usize, DivElement>(base + build.offset(0x141ec200, 0x151a1390)),
+                allocate: transmute::<usize, Allocate>(base + build.offset(0xac9ac57, 0xab6abdb)),
+                grow_press: transmute::<usize, GrowPressListeners>(
+                    base + build.offset(0xf0c82f0, 0xa708780),
+                ),
+                is_hovered: transmute::<usize, IsHovered>(
+                    base + build.offset(0x14147060, 0x150fc130),
+                ),
+                build_dismiss: transmute::<usize, BuildDismiss>(
+                    base + build.offset(0xaba788d, 0xa61d6f7),
+                ),
+                register_dismiss: transmute::<usize, RegisterDismiss>(
+                    base + build.offset(0x132946c0, 0x14011f70),
+                ),
             }
         }
     }
@@ -514,8 +547,17 @@ impl Native {
     ) {
         unsafe {
             let interactivity = div.0.as_mut_ptr().add(8).cast::<*mut u8>().read();
-            let listeners = interactivity.add(0x198).cast();
-            (self.push_press)(listeners, data, handler);
+            let listeners = &mut *interactivity.add(0x198).cast::<PressListeners>();
+            // Phoenix's own grow routine preserves allocator ownership for the
+            // vector of boxed mouse callbacks.
+            if listeners.len == listeners.capacity {
+                (self.grow_press)(listeners);
+            }
+            listeners.data.add(listeners.len).write(PressListener {
+                data,
+                callback: handler,
+            });
+            listeners.len += 1;
         }
     }
 
