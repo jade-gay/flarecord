@@ -2,6 +2,25 @@
 
 Flarecord is an independently developed client mod for Discord Phoenix on Linux x86-64. Its native Settings and plugin profiles cover Phoenix `2.0.101321` and `2.0.101652`. It includes themes, JavaScript action plugins, and built-in plugins for hiding message composer buttons, blocking telemetry, limiting repeat DM sounds, adjusting notification volume, adding message shortcuts, displaying call duration, and disabling call idle timeouts.
 
+## Quick install
+
+Quit Discord, then run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jade-gay/flarecord/main/install.sh | bash
+```
+
+Choose **Install or update** or **Uninstall**. The installer finds Phoenix in your Discord configuration directory and asks which copy to use if it finds more than one. Run it as your normal user. After installing, use your usual Discord shortcut with the Phoenix distribution selected.
+
+To skip the menu:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jade-gay/flarecord/main/install.sh | bash -s -- install
+curl -fsSL https://raw.githubusercontent.com/jade-gay/flarecord/main/install.sh | bash -s -- uninstall
+```
+
+You can add the path to `discord-phoenix` after either command. The script downloads the latest [release](https://github.com/jade-gay/flarecord/releases/latest), checks its SHA-256 checksum, and runs the bundled installer. It needs Bash, curl, tar, and the usual GNU coreutils. Release binaries require Linux x86-64 with glibc 2.35 or newer. Uninstall restores Phoenix and keeps your Flarecord preferences and add-ons. Rerun the installer after a supported Phoenix update.
+
 ## Build
 
 Use stable Rust with Cargo, a C compiler, and a system linker on Linux x86-64. Cargo builds the bundled QuickJS engine through rquickjs. Build both the launcher and its shared library, then keep them in the same directory when moving or packaging them.
@@ -88,9 +107,13 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked
 cargo test --locked
+bash -n install.sh
+python3 tests/test_installer.py
 ```
 
 The automated tests cover palette discovery and edits, theme parsing, plugin actions and time limits, sound settings, and sidebar navigation. They run without Discord. Offline client checks on both supported builds covered startup, hook installation, and construction of the Plugins catalog. Test the installer on a disposable client tree. Start Phoenix through the stock launcher, then uninstall and compare the restored executable with the original. To verify signed-in behavior, open both Flarecord tabs, try live theme changes, and test the built-in plugin controls and sounds. Keep client binaries, account data, and local reference checkouts out of the repository.
+
+The release workflow builds and checks the Linux binaries on Ubuntu 22.04. A manual workflow run produces a downloadable archive and checksum without publishing. Pushing a version tag such as `v0.1.0` publishes those files as a GitHub release for the curl installer.
 
 ## License
 
