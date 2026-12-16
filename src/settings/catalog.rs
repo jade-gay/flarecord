@@ -11,7 +11,10 @@ use crate::addons::{Source, plugins, themes};
 use crate::client::NativeBuild;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
-use crate::{composer_buttons, message_click_actions, notification_volume, one_ping_per_dm};
+use crate::{
+    composer_buttons, disable_call_idle, message_click_actions, notification_volume,
+    one_ping_per_dm,
+};
 
 const FILTER_DISMISS: u64 = u64::MAX;
 static NATIVE: OnceLock<Native> = OnceLock::new();
@@ -91,13 +94,14 @@ enum Content {
 }
 
 impl Entry {
-    fn built_in_plugins() -> [Self; 5] {
+    fn built_in_plugins() -> [Self; 6] {
         [
             (composer_buttons::ID, plugins::composer()),
             (BLOCK_TELEMETRY_ID, plugins::telemetry()),
             (one_ping_per_dm::ID, plugins::one_ping_per_dm()),
             (notification_volume::ID, plugins::notification_volume()),
             (message_click_actions::ID, plugins::message_click_actions()),
+            (disable_call_idle::ID, plugins::disable_call_idle()),
         ]
         .map(|(id, plugin)| Self {
             id: id.into(),
@@ -601,6 +605,8 @@ fn update_plugin(
         unsafe { message_click_actions::update(app, edit) }
     } else if id == notification_volume::ID {
         notification_volume::update(edit)
+    } else if id == disable_call_idle::ID {
+        disable_call_idle::update(edit)
     } else {
         Preferences::update(|prefs| edit(prefs.plugins.entry(id).or_default()))
     }

@@ -3,6 +3,7 @@
 mod addons;
 mod client;
 mod composer_buttons;
+mod disable_call_idle;
 mod live_theme;
 mod message_click_actions;
 mod notification_volume;
@@ -162,6 +163,16 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
             io::stderr().lock(),
             "Flarecord: {}: {error}",
             message_click_actions::NAME
+        );
+    }
+    let idle = prefs.plugins.get(disable_call_idle::ID);
+    if (native_preview || idle.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = disable_call_idle::install(base, client.build, idle)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            disable_call_idle::NAME
         );
     }
     if settings_preview && !native_preview {

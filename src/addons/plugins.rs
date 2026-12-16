@@ -6,7 +6,10 @@ use rquickjs::{Context, Function, Object, Runtime};
 use serde::Deserialize;
 
 use super::{Source, local_sources};
-use crate::{composer_buttons, message_click_actions, notification_volume, one_ping_per_dm};
+use crate::{
+    composer_buttons, disable_call_idle, message_click_actions, notification_volume,
+    one_ping_per_dm,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,6 +156,17 @@ pub(crate) fn notification_volume() -> Plugin {
         api_version: 1,
         name: notification_volume::NAME.into(),
         description: notification_volume::DESCRIPTION.into(),
+        author: None,
+        settings: BTreeMap::new(),
+        action: None,
+    }
+}
+
+pub(crate) fn disable_call_idle() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: disable_call_idle::NAME.into(),
+        description: disable_call_idle::DESCRIPTION.into(),
         author: None,
         settings: BTreeMap::new(),
         action: None,
