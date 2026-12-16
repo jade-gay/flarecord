@@ -12,13 +12,10 @@ use crate::composer_buttons;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
 
-const PAGE_SIZE: usize = 4;
-const CONTROL_LIMIT: usize = PAGE_SIZE * 2 + 16 + 8;
 const FILTER_DISMISS: u64 = u64::MAX;
 static NATIVE: OnceLock<Native> = OnceLock::new();
 static DIALOG_COLOR: OnceLock<[u8; 3]> = OnceLock::new();
 static USES_SAVED_THEME: OnceLock<bool> = OnceLock::new();
-static CONTROL_IDS: OnceLock<Vec<String>> = OnceLock::new();
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum PluginFilter {
@@ -44,11 +41,18 @@ impl PluginFilter {
             Self::Disabled => !enabled,
         }
     }
+
+    fn scroll_id(self) -> &'static str {
+        match self {
+            Self::All => "flarecord-plugins-all",
+            Self::Enabled => "flarecord-plugins-enabled",
+            Self::Disabled => "flarecord-plugins-disabled",
+        }
+    }
 }
 
 #[derive(Clone)]
 enum Action {
-    Browse(usize),
     ToggleFilterMenu,
     Filter(PluginFilter),
     Details(Option<String>),
@@ -66,7 +70,7 @@ struct CatalogState {
     actions: Vec<(u64, Action)>,
     dialog_actions: Vec<(u64, Action)>,
     rendering_dialog: bool,
-    pages: [usize; 2],
+    control_names: [Vec<&'static str>; 2],
     details: Option<(Tab, String)>,
     filter: PluginFilter,
     filter_menu_open: bool,
@@ -136,6 +140,10 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             live_theme::catalog_colors().map(|(background, _)| native.with_background(background));
         let native = updated.as_ref().unwrap_or(native);
         state.actions.clear();
+        let scroll_id = match tab {
+            Tab::Plugins => state.filter.scroll_id(),
+            Tab::Themes => "flarecord-themes",
+        };
         let mut content = native.page();
 
         let result = Preferences::load().and_then(|prefs| {
@@ -152,7 +160,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
                     content,
                     native.description(&format!("Could not load add-ons. {error}")),
                 );
-                return native.finish(native.center(content), output);
+                return native.finish(native.scroll_page(content, scroll_id), output);
             }
         };
         let entries = (tab == Tab::Plugins)
@@ -169,61 +177,25 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             listing = native.child(listing, trigger);
             listing = native.child(listing, native.heading("Plugins", 15.0));
         }
-        let index = tab as usize;
         if state.details.is_none()
             && let Some((_, message)) = state.message.as_ref().filter(|(from, _)| *from == tab)
         {
             listing = native.child(listing, native.description(message));
         }
 
-        let visible: Vec<_> = entries
-            .filter(|entry| {
-                tab != Tab::Plugins || state.filter.shows(plugin_enabled(&prefs, &entry.id))
-            })
-            .collect();
-        let last_page = visible.len().saturating_sub(1) / PAGE_SIZE;
-        let current = state.pages[index].min(last_page);
-        state.pages[index] = current;
+        let filter = state.filter;
+        let mut visible = entries
+            .filter(|entry| tab != Tab::Plugins || filter.shows(plugin_enabled(&prefs, &entry.id)))
+            .peekable();
 
-        if visible.is_empty() {
+        if visible.peek().is_none() {
             listing = native.child(listing, native.description("No plugins match this filter."));
         } else {
             let mut grid = native.card_grid();
-            for entry in visible
-                .into_iter()
-                .skip(current * PAGE_SIZE)
-                .take(PAGE_SIZE)
-            {
+            for entry in visible {
                 grid = native.child(grid, card(native, state, &entry, &prefs));
             }
             listing = native.child(listing, grid);
-        }
-
-        if last_page > 0 {
-            let mut pagination = native.stack(false, 8.0);
-            if current > 0 {
-                pagination = button(
-                    native,
-                    state,
-                    pagination,
-                    "Previous",
-                    Action::Browse(current - 1),
-                );
-            }
-            pagination = native.child(
-                pagination,
-                native.description(&format!("Page {} of {}", current + 1, last_page + 1)),
-            );
-            if current < last_page {
-                pagination = button(
-                    native,
-                    state,
-                    pagination,
-                    "Next",
-                    Action::Browse(current + 1),
-                );
-            }
-            listing = native.child(listing, pagination);
         }
 
         let menu_open = tab == Tab::Plugins && state.filter_menu_open;
@@ -231,7 +203,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             // Paint the menu above the listing while keeping it anchored to the trigger.
             listing = native.child(listing, filter_menu(native, state));
         }
-        let mut shell = native.center(native.child(content, listing));
+        let mut shell = native.scroll_page(native.child(content, listing), scroll_id);
         if menu_open {
             native.dismiss_filter_on_press(&mut shell);
         }
@@ -489,21 +461,23 @@ fn button(native: &Native, state: &mut CatalogState, div: Div, label: &str, acti
 }
 
 fn register(state: &mut CatalogState, action: Action) -> (&'static str, u64) {
-    let names = CONTROL_IDS.get_or_init(|| {
-        (0..(CONTROL_LIMIT * 2))
-            .map(|index| format!("flarecord-control-{index}"))
-            .collect()
-    });
-    let (actions, offset) = if state.rendering_dialog {
-        (&mut state.dialog_actions, CONTROL_LIMIT)
+    let layer = usize::from(state.rendering_dialog);
+    let actions = if state.rendering_dialog {
+        &mut state.dialog_actions
     } else {
-        (&mut state.actions, 0)
+        &mut state.actions
     };
-    let index = offset + actions.len();
+    let index = actions.len();
+    let names = &mut state.control_names[layer];
+    if index == names.len() {
+        // Native controls borrow these names. Keep one per control position
+        // across redraws, with separate names for the catalog and dialog.
+        names.push(format!("flarecord-control-{layer}-{index}").leak());
+    }
     let id = state.next_action;
     state.next_action += 1;
     actions.push((id, action));
-    (&names[index], id)
+    (names[index], id)
 }
 
 fn dispatch(id: u64, checked: Option<bool>, window: *mut c_void, app: *mut c_void) {
@@ -580,20 +554,16 @@ fn apply(
     app: *mut c_void,
 ) -> io::Result<Option<String>> {
     match (action, checked) {
-        (Action::Browse(index), None) => {
-            STATE.with_borrow_mut(|state| state.pages[tab as usize] = index)
-        }
         (Action::ToggleFilterMenu, None) => STATE.with_borrow_mut(|state| {
             state.filter_menu_open = !state.filter_menu_open;
         }),
         (Action::Filter(filter), None) => STATE.with_borrow_mut(|state| {
             state.filter = filter;
             state.filter_menu_open = false;
-            state.pages[Tab::Plugins as usize] = 0;
         }),
-        (Action::Details(id), None) => {
-            STATE.with_borrow_mut(|state| state.details = id.map(|id| (tab, id)))
-        }
+        (Action::Details(id), None) => STATE.with_borrow_mut(|state| {
+            state.details = id.map(|id| (tab, id));
+        }),
         (Action::ResetTheme, None) => {
             return update_theme(app, |prefs| prefs.theme = None);
         }

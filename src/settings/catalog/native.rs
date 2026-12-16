@@ -83,6 +83,7 @@ struct Dismiss([MaybeUninit<u8>; 0xa8]);
 type NewDiv = unsafe extern "C-unwind" fn(*mut Div, *const c_void) -> *mut Div;
 type DivStyle = unsafe extern "C-unwind" fn(*mut Div) -> *mut u8;
 type TransformDiv = unsafe extern "C-unwind" fn(*mut Div, *mut Div) -> *mut Div;
+type NameDiv = unsafe extern "C-unwind" fn(*mut Div, *mut Div, *const u8, usize) -> *mut Div;
 type ChildDiv = unsafe extern "C-unwind" fn(*mut Div, *mut Div, *mut Div) -> *mut Div;
 type ChildButton = unsafe extern "C-unwind" fn(*mut Div, *mut Div, *mut Button) -> *mut Div;
 type NewButton =
@@ -112,6 +113,7 @@ pub(super) struct Native {
     new_div: NewDiv,
     flex: TransformDiv,
     column: TransformDiv,
+    name: NameDiv,
     style: DivStyle,
     child: ChildDiv,
     child_button: ChildButton,
@@ -296,6 +298,7 @@ impl Native {
                 new_div: transmute::<usize, NewDiv>(base + 0x141a6f30),
                 flex: transmute::<usize, TransformDiv>(base + 0x141ebd50),
                 column: transmute::<usize, TransformDiv>(base + 0x141ec070),
+                name: transmute::<usize, NameDiv>(base + 0x13d8faa0),
                 style: transmute::<usize, DivStyle>(base + 0x141cca40),
                 child: transmute::<usize, ChildDiv>(base + 0x14065da0),
                 child_button: transmute::<usize, ChildButton>(base + 0x10b01814),
@@ -341,19 +344,25 @@ impl Native {
             write(style, 0x208, pixels(696.0));
             write(style, 0x198, pixels(8.0));
             write(style, 0x1a8, pixels(24.0));
+            write(style, 0xf0, 1u32);
+            write(style, 0xf4, 0.0f32); // Keep the full height inside the scroll viewport.
         }
         div
     }
 
-    pub(super) fn center(&self, content: Div) -> Div {
+    pub(super) fn scroll_page(&self, content: Div, id: &'static str) -> Div {
         let mut shell = self.stack(true, 0.0);
+        let mut labeled = MaybeUninit::uninit();
         unsafe {
             let style = (self.style)(&mut shell);
             write(style, 0x1e8, FULL_WIDTH);
+            write(style, 0x1f0, FULL_WIDTH);
             write(style, 0x279, 4u8);
-            write(style, 0x200, FULL_WIDTH);
+            write(style, 0x271, 3u8); // Overflow::Scroll on the vertical axis.
+            // GPUI stores scrolling state under the element ID across redraws.
+            (self.name)(labeled.as_mut_ptr(), &mut shell, id.as_ptr(), id.len());
+            self.child(labeled.assume_init(), content)
         }
-        self.child(shell, content)
     }
 
     pub(super) fn card_grid(&self) -> Div {

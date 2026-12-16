@@ -39,6 +39,8 @@ Launch with the Settings preview and saved theme mode. Then open the **Flarecord
 FLARECORD_SETTINGS_PREVIEW=1 target/release/flarecord launch "$phoenix" --saved-theme
 ```
 
+Scroll down the Plugins and Themes tabs to browse the full lists.
+
 - **Plugins** lists local plugins. Use the status dropdown to show all, enabled, or disabled plugins. Turn on **Focus Prompt** and open its **Settings** to choose a brief reminder or run **Show reminder**. Disabling the plugin removes its action immediately.
 - Turn on **Hide Composer Buttons** under **Plugins** to hide the Nitro gift, GIF, sticker, emoji, and Apps & Commands buttons. Use the plugin’s gear icon to choose which buttons to hide. The main switch and each option apply immediately and are saved for the next launch. The message field, attachment menu, and send controls stay available.
 - Turn on **Block Telemetry** under **Plugins**, then quit Discord and relaunch through Flarecord. It blocks Discord’s `/science` analytics and `/metrics/v2` client metrics requests and disables Phoenix’s automatic crash reports. The saved choice applies with or without the Settings preview. Turning it off also requires a relaunch.
