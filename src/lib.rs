@@ -287,7 +287,7 @@ fn apply_saved_theme(palette: &mut [u8], preferences: &preferences::Preferences)
         .into_iter()
         .find(|source| source.id == active)
         .ok_or_else(|| io::Error::other("saved theme is missing"))?;
-    let colors = addons::themes::parse(&theme.text?)?;
+    let colors = addons::themes::colors(&theme, preferences)?;
     apply_colors(
         palette,
         colors,

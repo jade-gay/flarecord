@@ -1,6 +1,11 @@
 # Flarecord update log
 
-## Unreleased
+## 0.1.5
+
+### New
+
+- Choose from all 14 official Catppuccin Macchiato accent colors in the theme’s settings. Accent changes apply live and are saved for your next launch.
+- The accent dropdown floats below its selector, with scrolling and full-width options.
 
 ### Removed
 

@@ -8,6 +8,8 @@ use crate::palette::{
     COLOR_TOKENS, MODAL_BACKGROUND, MODAL_FOOTER_BACKGROUND, ThemeColors, is_rgb,
 };
 
+pub(crate) const MACCHIATO_ID: &str = "builtin/catppuccin-macchiato";
+
 pub(crate) fn open_folder() -> io::Result<()> {
     let directory = crate::preferences::directory()?.join("themes");
     std::fs::create_dir_all(&directory)?;
@@ -29,12 +31,27 @@ pub(crate) fn open_folder() -> io::Result<()> {
 
 pub(crate) fn sources() -> io::Result<Vec<Source>> {
     let mut result = vec![Source {
-        id: "builtin/catppuccin-macchiato".into(),
+        id: MACCHIATO_ID.into(),
         name: "Catppuccin Macchiato".into(),
         text: Ok(include_str!("../../addons/themes/catppuccin-macchiato.theme.css").into()),
     }];
     result.extend(local_sources("themes", ".theme.css")?);
     Ok(result)
+}
+
+pub(crate) fn colors(
+    source: &Source,
+    prefs: &crate::preferences::Preferences,
+) -> io::Result<ThemeColors> {
+    let text = source
+        .text
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    let mut colors = parse(text)?;
+    if source.id == MACCHIATO_ID {
+        apply_accent(&mut colors, prefs.macchiato_accent);
+    }
+    Ok(colors)
 }
 
 pub(crate) fn parse(text: &str) -> io::Result<ThemeColors> {
@@ -83,6 +100,20 @@ pub(crate) fn parse(text: &str) -> io::Result<ThemeColors> {
     colors[MODAL_BACKGROUND] = colors[MODAL_BACKGROUND].or(base);
     colors[MODAL_FOOTER_BACKGROUND] = colors[MODAL_FOOTER_BACKGROUND].or(colors[MODAL_BACKGROUND]);
     Ok(colors)
+}
+
+fn apply_accent(colors: &mut ThemeColors, accent: crate::preferences::MacchiatoAccent) {
+    for (token, color) in COLOR_TOKENS.iter().zip(colors) {
+        // Mauve syntax colors have a separate meaning from the UI accent.
+        if (*color == Some(*b"c6a0f6") && !token.starts_with("text-code-"))
+            || matches!(
+                *token,
+                "control-primary-background-hover" | "control-primary-background-active"
+            )
+        {
+            *color = Some(accent.rgb());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -145,40 +176,114 @@ mod tests {
             format!("{{\"id\":\"{id}\",\"colors\":{{{entries}}}}}")
         });
         let original = format!("{{\"themes\":[{}]}}", appearances.join(",")).into_bytes();
-        for blend in [false, true] {
-            let mut bytes = original.clone();
-            crate::palette::apply_colors(&mut bytes, colors, blend).unwrap();
-            assert_eq!(bytes.len(), original.len());
-            let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            for appearance in result["themes"].as_array().unwrap() {
-                for (i, token) in COLOR_TOKENS.iter().enumerate() {
-                    let expected = match colors[i] {
-                        None => "123456".to_string(),
-                        Some(rgb) if !blend => String::from_utf8(rgb.to_vec()).unwrap(),
-                        Some(rgb) => [0x12u16, 0x34, 0x56]
-                            .into_iter()
-                            .zip(rgb.as_chunks::<2>().0)
-                            .map(|(stock, hex)| {
-                                format!(
-                                    "{:02x}",
-                                    (stock
-                                        + u16::from_str_radix(
-                                            std::str::from_utf8(hex).unwrap(),
-                                            16
-                                        )
-                                        .unwrap())
-                                    .div_ceil(2)
-                                )
-                            })
-                            .collect::<String>(),
-                    };
-                    assert_eq!(
-                        appearance["colors"][token],
-                        format!("#{expected}{:02x}", i % 256)
-                    );
+        for accent in crate::preferences::MacchiatoAccent::ALL {
+            let mut colors = colors;
+            apply_accent(&mut colors, accent);
+            for blend in [false, true] {
+                let mut bytes = original.clone();
+                crate::palette::apply_colors(&mut bytes, colors, blend).unwrap();
+                assert_eq!(bytes.len(), original.len());
+                let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                for appearance in result["themes"].as_array().unwrap() {
+                    for (i, token) in COLOR_TOKENS.iter().enumerate() {
+                        let expected = match colors[i] {
+                            None => "123456".to_string(),
+                            Some(rgb) if !blend => String::from_utf8(rgb.to_vec()).unwrap(),
+                            Some(rgb) => [0x12u16, 0x34, 0x56]
+                                .into_iter()
+                                .zip(rgb.as_chunks::<2>().0)
+                                .map(|(stock, hex)| {
+                                    format!(
+                                        "{:02x}",
+                                        (stock
+                                            + u16::from_str_radix(
+                                                std::str::from_utf8(hex).unwrap(),
+                                                16
+                                            )
+                                            .unwrap())
+                                        .div_ceil(2)
+                                    )
+                                })
+                                .collect::<String>(),
+                        };
+                        assert_eq!(
+                            appearance["colors"][token],
+                            format!("#{expected}{:02x}", i % 256)
+                        );
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn macchiato_accents_preserve_surfaces_status_syntax_and_local_themes() {
+        use crate::preferences::{MacchiatoAccent, Preferences};
+        let text = include_str!("../../addons/themes/catppuccin-macchiato.theme.css");
+        let original = parse(text).unwrap();
+        let source = |id: &str| Source {
+            id: id.into(),
+            name: "Macchiato".into(),
+            text: Ok(text.into()),
+        };
+        for accent in MacchiatoAccent::ALL {
+            let prefs = Preferences {
+                macchiato_accent: accent,
+                ..Preferences::default()
+            };
+            let selected = colors(&source(MACCHIATO_ID), &prefs).unwrap();
+            assert_eq!(selected.iter().flatten().count(), 430);
+            let color = |name| {
+                selected[COLOR_TOKENS
+                    .iter()
+                    .position(|token| *token == name)
+                    .unwrap()]
+            };
+            for token in [
+                "background-brand",
+                "text-brand",
+                "border-focus",
+                "mention-background",
+                "switch-background-active",
+                "polls-voted-fill",
+                "badge-primary-background",
+                "control-primary-background-default",
+                "control-primary-background-hover",
+                "control-primary-background-active",
+            ] {
+                assert_eq!(color(token), Some(accent.rgb()), "{accent:?}: {token}");
+            }
+            for (token, rgb) in [
+                ("background-base-low", *b"24273a"),
+                ("text-code-keyword", *b"c6a0f6"),
+                ("text-code-tag", *b"c6a0f6"),
+                ("status-danger", *b"ed8796"),
+                ("status-positive", *b"a6da95"),
+                ("text-link", *b"8aadf4"),
+                ("text-default", *b"cad3f5"),
+            ] {
+                assert_eq!(color(token), Some(rgb), "{accent:?}: {token}");
+            }
+            assert_eq!(
+                colors(&source("local/macchiato"), &prefs).unwrap(),
+                original
+            );
+            let saved = serde_json::to_vec(&prefs).unwrap();
+            let restored: Preferences = serde_json::from_slice(&saved).unwrap();
+            assert_eq!(restored.macchiato_accent, accent);
+        }
+        assert_eq!(
+            serde_json::from_str::<Preferences>("{}")
+                .unwrap()
+                .macchiato_accent,
+            MacchiatoAccent::Mauve
+        );
+        assert_eq!(
+            serde_json::from_str::<Preferences>(r#"{"macchiato_accent":"unknown"}"#)
+                .unwrap()
+                .macchiato_accent,
+            MacchiatoAccent::Mauve
+        );
     }
 
     #[test]

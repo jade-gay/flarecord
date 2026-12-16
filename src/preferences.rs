@@ -13,6 +13,7 @@ pub(crate) const BLOCK_TELEMETRY_ENV: &str = "FLARECORD_BLOCK_TELEMETRY";
 #[serde(default)]
 pub(crate) struct Preferences {
     pub theme: Option<String>,
+    pub macchiato_accent: MacchiatoAccent,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_seen_version: Option<String>,
     pub muted_themes: BTreeMap<String, bool>,
@@ -85,6 +86,86 @@ impl Preferences {
             Ok(file) => serde_json::from_reader(file).map_err(io::Error::from),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error),
+        }
+    }
+}
+
+// Official Macchiato accents: https://github.com/catppuccin/palette/blob/main/palette.json
+// Palette copyright (c) 2021 Catppuccin, MIT; license in the bundled theme CSS.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum MacchiatoAccent {
+    Rosewater,
+    Flamingo,
+    Pink,
+    Red,
+    Maroon,
+    Peach,
+    Yellow,
+    Green,
+    Teal,
+    Sky,
+    Sapphire,
+    Blue,
+    Lavender,
+    #[default]
+    #[serde(other)]
+    Mauve,
+}
+
+impl MacchiatoAccent {
+    pub const ALL: [Self; 14] = [
+        Self::Rosewater,
+        Self::Flamingo,
+        Self::Pink,
+        Self::Mauve,
+        Self::Red,
+        Self::Maroon,
+        Self::Peach,
+        Self::Yellow,
+        Self::Green,
+        Self::Teal,
+        Self::Sky,
+        Self::Sapphire,
+        Self::Blue,
+        Self::Lavender,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rosewater => "Rosewater",
+            Self::Flamingo => "Flamingo",
+            Self::Pink => "Pink",
+            Self::Mauve => "Mauve",
+            Self::Red => "Red",
+            Self::Maroon => "Maroon",
+            Self::Peach => "Peach",
+            Self::Yellow => "Yellow",
+            Self::Green => "Green",
+            Self::Teal => "Teal",
+            Self::Sky => "Sky",
+            Self::Sapphire => "Sapphire",
+            Self::Blue => "Blue",
+            Self::Lavender => "Lavender",
+        }
+    }
+
+    pub fn rgb(self) -> [u8; 6] {
+        match self {
+            Self::Rosewater => *b"f4dbd6",
+            Self::Flamingo => *b"f0c6c6",
+            Self::Pink => *b"f5bde6",
+            Self::Mauve => *b"c6a0f6",
+            Self::Red => *b"ed8796",
+            Self::Maroon => *b"ee99a0",
+            Self::Peach => *b"f5a97f",
+            Self::Yellow => *b"eed49f",
+            Self::Green => *b"a6da95",
+            Self::Teal => *b"8bd5ca",
+            Self::Sky => *b"91d7e3",
+            Self::Sapphire => *b"7dc4e4",
+            Self::Blue => *b"8aadf4",
+            Self::Lavender => *b"b7bdf8",
         }
     }
 }

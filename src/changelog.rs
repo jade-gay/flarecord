@@ -79,7 +79,9 @@ mod tests {
 
     #[test]
     fn release_log_matches_this_build_and_stops_at_the_next_release() {
-        assert!(notes().contains("Updater tab"));
+        assert!(notes().contains("14 official Catppuccin Macchiato accent colors"));
+        assert!(notes().contains("Focus Prompt"));
+        assert!(!notes().contains("Updater tab"));
         assert!(!notes().contains("Added bundled Catppuccin"));
         assert_eq!(
             release_notes("## 1.0.0\n\nFirst\n\n## 0.9.0\nOlder", "1.0.0"),

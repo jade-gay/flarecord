@@ -16,6 +16,7 @@ use crate::{
     one_ping_per_dm,
 };
 
+const ACCENT_DISMISS: u64 = u64::MAX - 2;
 const FILTER_DISMISS: u64 = u64::MAX;
 static NATIVE: OnceLock<Native> = OnceLock::new();
 static DIALOG_COLOR: OnceLock<[u8; 3]> = OnceLock::new();
@@ -57,6 +58,8 @@ impl PluginFilter {
 
 #[derive(Clone)]
 enum Action {
+    ToggleAccentMenu,
+    Accent(crate::preferences::MacchiatoAccent),
     ToggleFilterMenu,
     Filter(PluginFilter),
     Details(Option<String>),
@@ -83,6 +86,7 @@ struct CatalogState {
     volume: Option<f32>,
     filter: PluginFilter,
     filter_menu_open: bool,
+    accent_menu_open: bool,
     message: Option<(Tab, String)>,
 }
 
@@ -391,6 +395,7 @@ fn card(native: &Native, state: &mut CatalogState, entry: &Entry, prefs: &Prefer
 
 pub(super) fn clear_dialog() {
     STATE.with_borrow_mut(|state| {
+        state.accent_menu_open = false;
         state.details = None;
         state.volume = None;
         state.dialog_actions.clear();
@@ -474,8 +479,12 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> 
             body = native.child(body, native.line(message, 14.0, 400.0, ink));
         }
         state.rendering_dialog = false;
-        native.overlay(output, body, color);
-        Some(close)
+        native.addon_overlay(output, body, color, state.accent_menu_open);
+        Some(if state.accent_menu_open {
+            ACCENT_DISMISS
+        } else {
+            close
+        })
     })
 }
 
@@ -651,10 +660,63 @@ fn options(
                 native.line("Mix with Discord’s colors", 16.0, 600.0, ink),
             );
             let row = native.child(row, native.compact_switch(name, muted, action));
-            native.child(panel, row)
+            panel = native.child(panel, row);
+            if entry.id == themes::MACCHIATO_ID {
+                panel = accent_options(native, state, panel, prefs, ink);
+            }
+            panel
         }
         Err(error) => native.child(panel, native.description(&error.to_string())),
     }
+}
+
+fn accent_options(
+    native: &Native,
+    state: &mut CatalogState,
+    mut panel: Div,
+    prefs: &Preferences,
+    ink: [u8; 3],
+) -> Div {
+    let native = native.with_background(Some(
+        live_theme::catalog_colors()
+            .and_then(|(_, modal)| modal)
+            .unwrap_or(*DIALOG_COLOR.get().expect("installed add-on colors")),
+    ));
+    let (name, action) = register(state, Action::ToggleAccentMenu);
+    let row = native.child(
+        native.card_header(),
+        native.line("Accent color", 16.0, 600.0, ink),
+    );
+    let trigger = native.filter_control(
+        name,
+        prefs.macchiato_accent.label(),
+        if state.accent_menu_open { "⌃" } else { "⌄" },
+        action,
+        None,
+    );
+    let mut dropdown = native.dropdown_anchor(trigger);
+    if state.accent_menu_open {
+        let mut menu = native.stack(true, 0.0);
+        for accent in crate::preferences::MacchiatoAccent::ALL {
+            let selected = accent == prefs.macchiato_accent;
+            let (name, action) = register(state, Action::Accent(accent));
+            menu = native.child(
+                menu,
+                native.filter_control(
+                    name,
+                    accent.label(),
+                    if selected { "✓" } else { "" },
+                    action,
+                    Some(selected),
+                ),
+            );
+        }
+        dropdown = native.child(dropdown, native.accent_menu(menu));
+        native.dismiss_filter_on_press(&mut panel);
+    }
+    // The menu is absolutely positioned inside the trigger's anchor, so it
+    // paints above the dialog without contributing to the dialog's height.
+    native.child(panel, native.child(row, dropdown))
 }
 
 fn button(native: &Native, state: &mut CatalogState, div: Div, label: &str, action: Action) -> Div {
@@ -691,7 +753,16 @@ fn dispatch(id: u64, checked: Option<bool>, window: *mut c_void, app: *mut c_voi
         let Some(tab) = page::active_tab(window, app) else {
             return;
         };
+        if id == ACCENT_DISMISS {
+            STATE.with_borrow_mut(|state| state.accent_menu_open = false);
+            page::refresh(window, app);
+            return;
+        }
         if id == FILTER_DISMISS {
+            if STATE.with_borrow_mut(|state| std::mem::take(&mut state.accent_menu_open)) {
+                page::refresh(window, app);
+                return;
+            }
             if tab == Tab::Plugins
                 && STATE.with_borrow_mut(|state| std::mem::take(&mut state.filter_menu_open))
             {
@@ -713,6 +784,9 @@ fn dispatch(id: u64, checked: Option<bool>, window: *mut c_void, app: *mut c_voi
             return;
         };
 
+        if !matches!(action, Action::ToggleAccentMenu) {
+            STATE.with_borrow_mut(|state| state.accent_menu_open = false);
+        }
         if !matches!(action, Action::ToggleFilterMenu | Action::Filter(_)) {
             STATE.with_borrow_mut(|state| state.filter_menu_open = false);
         }
@@ -770,6 +844,13 @@ fn apply(
     app: *mut c_void,
 ) -> io::Result<Option<String>> {
     match (action, checked) {
+        (Action::ToggleAccentMenu, None) => STATE.with_borrow_mut(|state| {
+            state.accent_menu_open = !state.accent_menu_open;
+        }),
+        (Action::Accent(accent), None) => {
+            return update_theme(app, |prefs| prefs.macchiato_accent = accent);
+        }
+
         (Action::ToggleFilterMenu, None) => STATE.with_borrow_mut(|state| {
             state.filter_menu_open = !state.filter_menu_open;
         }),
@@ -830,4 +911,16 @@ fn apply(
         _ => return Ok(None),
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_dismiss_ids_do_not_close_the_update_log() {
+        assert_ne!(ACCENT_DISMISS, crate::changelog::CLOSE);
+        assert_ne!(FILTER_DISMISS, crate::changelog::CLOSE);
+        assert_ne!(ACCENT_DISMISS, FILTER_DISMISS);
+    }
 }

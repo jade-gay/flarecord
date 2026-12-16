@@ -198,6 +198,7 @@ static DISMISS: CallbackTable<ModalClose> = CallbackTable {
     ..CallbackTable::new(modal_closed)
 };
 static SCRIM_PRESS: CallbackTable<MousePress> = CallbackTable::zero_sized(scrim_pressed);
+static MENU_PRESS: CallbackTable<MousePress> = CallbackTable::zero_sized(menu_pressed);
 static DIALOG_PRESS: CallbackTable<MousePress> = CallbackTable::zero_sized(dialog_pressed);
 static FILTER_OUTSIDE_PRESS: CallbackTable<MousePress> =
     CallbackTable::zero_sized(filter_outside_pressed);
@@ -251,6 +252,24 @@ unsafe fn dialog_pressed(
             .is_some_and(|native| unsafe { (native.is_hovered)(hitbox, window) })
     {
         PRESS_INSIDE.set(true);
+    }
+}
+
+unsafe fn menu_pressed(
+    _: *const u64,
+    _: *const c_void,
+    phase: u8,
+    hitbox: *const c_void,
+    window: *mut c_void,
+    app: *mut c_void,
+) {
+    if phase == 0
+        && super::NATIVE
+            .get()
+            .is_some_and(|native| unsafe { (native.is_hovered)(hitbox, window) })
+    {
+        // Menu padding and its scroll viewport count as inside presses too.
+        unsafe { app.cast::<u8>().add(0x5e8).write(0) };
     }
 }
 
@@ -483,12 +502,23 @@ impl Native {
     }
 
     pub(super) fn overlay(&self, output: *mut c_void, dialog: Div, color: [u8; 3]) {
-        let layer = self.dialog_layer(dialog, color, Some(output));
+        let layer = self.dialog_layer(dialog, color, Some(output), false);
+        self.finish(layer, output);
+    }
+
+    pub(super) fn addon_overlay(
+        &self,
+        output: *mut c_void,
+        dialog: Div,
+        color: [u8; 3],
+        dropdown_open: bool,
+    ) {
+        let layer = self.dialog_layer(dialog, color, Some(output), dropdown_open);
         self.finish(layer, output);
     }
 
     pub(super) fn modal_element(&self, output: *mut c_void, dialog: Div, color: [u8; 3]) {
-        let layer = self.dialog_layer(dialog, color, None);
+        let layer = self.dialog_layer(dialog, color, None, false);
         self.finish(layer, output);
     }
 
@@ -497,6 +527,7 @@ impl Native {
         mut dialog: Div,
         color: [u8; 3],
         underlying: Option<*mut c_void>,
+        dropdown_open: bool,
     ) -> Div {
         let mut scrim = self.full_layer();
         let mut root = self.full_layer();
@@ -505,7 +536,9 @@ impl Native {
             write(style, 0x1e8, pixels(680.0));
             write(style, 0x208, fraction(0.94));
             write(style, 0x210, fraction(0.90));
-            write(style, 0x271, 3u8);
+            // Let the anchored menu extend beyond the short Macchiato dialog.
+            // Other dialogs retain their vertical scroll viewport.
+            write(style, 0x271, if dropdown_open { 0u8 } else { 3u8 });
             for offset in [0x198, 0x1a0, 0x1a8, 0x1b0] {
                 write(style, offset, pixels(24.0));
             }
@@ -735,6 +768,7 @@ impl Native {
             write(style, 0x1e8, FULL_WIDTH);
             write(style, 0x208, pixels(FILTER_WIDTH));
             write(style, 0x1f0, pixels(option.map_or(FILTER_HEIGHT, |_| 36.0)));
+            write(style, 0xf4, 0.0f32);
             write(style, 0x1a0, pixels(12.0));
             write(style, 0x1b0, pixels(12.0));
             write(style, 0x27d, 5u8);
@@ -758,6 +792,39 @@ impl Native {
         let control = self.button(overlay, name, label, action, false);
         row = self.child(row, control);
         self.control_press(row, action, None)
+    }
+
+    pub(super) fn dropdown_anchor(&self, trigger: Div) -> Div {
+        let mut anchor = self.stack(true, 0.0);
+        unsafe {
+            let style = (self.style)(&mut anchor);
+            write(style, 0x1e8, pixels(FILTER_WIDTH));
+            write(style, 0x1f0, pixels(FILTER_HEIGHT));
+            write(style, 0xf4, 0.0f32); // Preserve the selector width in the row.
+        }
+        self.child(anchor, trigger)
+    }
+
+    pub(super) fn accent_menu(&self, mut content: Div) -> Div {
+        // Reuse the checked filter popup surface and its trigger anchor.
+        let mut popup = self.filter_menu();
+        unsafe {
+            let style = (self.style)(&mut content);
+            // The page viewport centers its child. Give the list an explicit
+            // width so percentage-sized options fill it instead of shrinking
+            // to their text, and retain all rows beyond the scroll boundary.
+            write(style, 0x1e8, FULL_WIDTH);
+            write(style, 0xf4, 0.0f32);
+        }
+        let mut viewport = self.scroll_page(content, "flarecord-macchiato-accents");
+        unsafe {
+            let style = (self.style)(&mut viewport);
+            write(style, 0x1f0, pixels(216.0));
+            write(style, 0xf4, 0.0f32);
+            self.listen_press(&mut popup, &MENU_PRESS);
+        }
+        popup = self.child(popup, viewport);
+        popup
     }
 
     pub(super) fn filter_menu(&self) -> Div {
