@@ -11,7 +11,7 @@ use crate::addons::{Source, plugins, themes};
 use crate::client::NativeBuild;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
-use crate::{composer_buttons, message_click_actions, one_ping_per_dm};
+use crate::{composer_buttons, message_click_actions, notification_volume, one_ping_per_dm};
 
 const FILTER_DISMISS: u64 = u64::MAX;
 static NATIVE: OnceLock<Native> = OnceLock::new();
@@ -73,6 +73,7 @@ struct CatalogState {
     rendering_dialog: bool,
     control_names: [Vec<&'static str>; 2],
     details: Option<(Tab, String)>,
+    volume: Option<f32>,
     filter: PluginFilter,
     filter_menu_open: bool,
     message: Option<(Tab, String)>,
@@ -90,11 +91,12 @@ enum Content {
 }
 
 impl Entry {
-    fn built_in_plugins() -> [Self; 4] {
+    fn built_in_plugins() -> [Self; 5] {
         [
             (composer_buttons::ID, plugins::composer()),
             (BLOCK_TELEMETRY_ID, plugins::telemetry()),
             (one_ping_per_dm::ID, plugins::one_ping_per_dm()),
+            (notification_volume::ID, plugins::notification_volume()),
             (message_click_actions::ID, plugins::message_click_actions()),
         ]
         .map(|(id, plugin)| Self {
@@ -314,6 +316,7 @@ fn card(native: &Native, state: &mut CatalogState, entry: &Entry, prefs: &Prefer
 pub(super) fn clear_dialog() {
     STATE.with_borrow_mut(|state| {
         state.details = None;
+        state.volume = None;
         state.dialog_actions.clear();
         state.filter_menu_open = false;
     });
@@ -328,7 +331,7 @@ fn close_dialog(window: *mut c_void, app: *mut c_void) {
     });
 }
 
-pub(super) fn render_dialog(output: *mut c_void, tab: Tab) -> Option<u64> {
+pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> Option<u64> {
     STATE.with_borrow_mut(|state| {
         let (_, id) = state.details.clone().filter(|(opened, _)| *opened == tab)?;
         let native = NATIVE.get().expect("installed add-on renderer");
@@ -380,7 +383,11 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab) -> Option<u64> {
                     }
                 }
                 body = native.child(body, native.line("Settings", 20.0, 700.0, ink));
-                options(native, state, body, &entry, &prefs, ink)
+                if entry.id == notification_volume::ID {
+                    volume_options(native, state, body, &prefs, ink, app)
+                } else {
+                    options(native, state, body, &entry, &prefs, ink)
+                }
             }
             Err(error) => native.child(body, native.line(&error.to_string(), 14.0, 400.0, ink)),
         };
@@ -391,6 +398,48 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab) -> Option<u64> {
         native.overlay(output, body, color);
         Some(close)
     })
+}
+
+fn volume_options(
+    native: &Native,
+    state: &mut CatalogState,
+    mut panel: Div,
+    prefs: &Preferences,
+    ink: [u8; 3],
+    app: *mut c_void,
+) -> Div {
+    let saved = notification_volume::volume(prefs.plugins.get(notification_volume::ID));
+    let mut error = None;
+    let slider = native.volume_slider(app, |value| {
+        let changed = value.is_finite() && state.volume.is_some_and(|previous| value != previous);
+        let value = (value.clamp(0.0, notification_volume::DEFAULT) * 100.0).round() / 100.0;
+        let volume = if changed && value != saved {
+            match notification_volume::update(|plugin| plugin.notification_volume = Some(value)) {
+                Ok(()) => value,
+                Err(failure) => {
+                    error = Some(failure.to_string());
+                    saved
+                }
+            }
+        } else {
+            saved
+        };
+        state.volume = Some(volume);
+        volume
+    });
+    let Some((slider, volume)) = slider else {
+        return native.child(
+            panel,
+            native.description("Notification volume is unavailable."),
+        );
+    };
+    let label = format!("Notification volume · {volume:.2}%");
+    panel = native.child(panel, native.line(&label, 16.0, 600.0, ink));
+    panel = native.child(panel, slider);
+    if let Some(error) = error {
+        panel = native.child(panel, native.line(&error, 14.0, 400.0, ink));
+    }
+    panel
 }
 
 pub(super) fn register_escape(window: *mut c_void, app: *mut c_void, tab: Tab, close: Option<u64>) {
@@ -550,6 +599,8 @@ fn update_plugin(
         one_ping_per_dm::update(edit)
     } else if id == message_click_actions::ID {
         unsafe { message_click_actions::update(app, edit) }
+    } else if id == notification_volume::ID {
+        notification_volume::update(edit)
     } else {
         Preferences::update(|prefs| edit(prefs.plugins.entry(id).or_default()))
     }
@@ -571,6 +622,7 @@ fn apply(
         }),
         (Action::Details(id), None) => STATE.with_borrow_mut(|state| {
             state.details = id.map(|id| (tab, id));
+            state.volume = None;
         }),
         (Action::ResetTheme, None) => {
             return update_theme(app, |prefs| prefs.theme = None);

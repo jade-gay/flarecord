@@ -1,3 +1,5 @@
+mod slider;
+
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, transmute};
 use std::ptr;
@@ -141,6 +143,7 @@ pub(crate) struct Native {
     is_hovered: IsHovered,
     build_dismiss: BuildDismiss,
     register_dismiss: RegisterDismiss,
+    slider: slider::NativeSlider,
 }
 
 // Each slot is a Rust Fn vtable. The shared slot receives the payload at Rc + 16.
@@ -354,6 +357,7 @@ impl Native {
                 register_dismiss: transmute::<usize, RegisterDismiss>(
                     base + build.offset(0x132946c0, 0x14011f70),
                 ),
+                slider: slider::NativeSlider::new(base, build),
             }
         }
     }

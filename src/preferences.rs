@@ -22,6 +22,8 @@ pub(crate) struct Preferences {
 pub(crate) struct PluginPreferences {
     pub enabled: bool,
     pub options: BTreeMap<String, bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notification_volume: Option<f32>,
 }
 
 pub(crate) fn directory() -> io::Result<PathBuf> {

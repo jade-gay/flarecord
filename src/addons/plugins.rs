@@ -6,7 +6,7 @@ use rquickjs::{Context, Function, Object, Runtime};
 use serde::Deserialize;
 
 use super::{Source, local_sources};
-use crate::{composer_buttons, message_click_actions, one_ping_per_dm};
+use crate::{composer_buttons, message_click_actions, notification_volume, one_ping_per_dm};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +144,17 @@ pub(crate) fn message_click_actions() -> Plugin {
                 )
             })
             .collect(),
+        action: None,
+    }
+}
+
+pub(crate) fn notification_volume() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: notification_volume::NAME.into(),
+        description: notification_volume::DESCRIPTION.into(),
+        author: None,
+        settings: BTreeMap::new(),
         action: None,
     }
 }

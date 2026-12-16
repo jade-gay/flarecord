@@ -264,7 +264,7 @@ unsafe extern "C-unwind" fn render_layer(
         index: context.entity.index,
     }));
     if let Some(tab) = active_tab(window, context.app) {
-        let close = catalog::render_dialog(output, tab);
+        let close = catalog::render_dialog(output, tab, context.app);
         catalog::register_escape(window, context.app, tab, close);
     }
     result

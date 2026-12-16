@@ -1,6 +1,6 @@
 # Flarecord
 
-Flarecord is an independently developed client mod for Discord Phoenix on Linux x86-64. Its native Settings and plugin profiles cover Phoenix `2.0.101321` and `2.0.101652`. It includes themes, JavaScript action plugins, and built-in plugins for hiding message composer buttons and blocking telemetry.
+Flarecord is an independently developed client mod for Discord Phoenix on Linux x86-64. Its native Settings and plugin profiles cover Phoenix `2.0.101321` and `2.0.101652`. It includes themes, JavaScript action plugins, and built-in plugins for hiding message composer buttons, blocking telemetry, limiting repeat DM sounds, and adjusting notification volume.
 
 ## Build
 
@@ -65,6 +65,7 @@ Scroll down the Plugins and Themes tabs to browse the full lists.
 - Turn on **Hide Composer Buttons** under **Plugins** to hide the Nitro gift, GIF, sticker, emoji, and Apps & Commands buttons. Use the plugin’s gear icon to choose which buttons to hide. The main switch and each option apply immediately and are saved for the next launch. The message field, attachment menu, and send controls stay available.
 - Turn on **Block Telemetry** under **Plugins**, then restart Discord. It blocks Discord’s `/science` analytics and `/metrics/v2` client metrics requests and disables Phoenix’s automatic crash reports. The saved choice applies in installed mode and manual launches. Turning it off also requires a restart.
 - Turn on **OnePingPerDM** under **Plugins** to hear one message sound per unread conversation. Read the conversation to hear the next message again. The gear menu has separate switches for direct and group DMs, plus exceptions for direct @mentions and group @everyone or @here. Changes apply immediately and the saved options work without the Settings preview. [Vencord’s OnePingPerDM](https://vencord.dev/plugins/OnePingPerDM)
+- Turn on **NotificationVolume** under **Plugins** and open its gear menu. The **Notification volume** slider ranges from 0% (silent) to 100% (Discord’s normal volume), with 100% as the default. It scales message alerts, call sounds, mute and unmute cues, and other built-in effects. Voice chat and media keep their own volume controls. Changes apply to subsequent sounds and are saved for launch with or without the Settings preview. [Vencord’s NotificationVolume](https://vencord.dev/plugins/NotificationVolume)
 - Turn on **MessageClickActions** under **Plugins** to hold Backspace and click to delete, double-click your own messages to edit, or double-click someone else’s message to reply. The gear menu has the same four switches as Vencord. Delete, edit, and reply are on by default. Turn on **Only do double click actions when shift/ctrl is held** to require Shift or Ctrl. With that switch off, Shift-double-click replies without mentioning the author. Changes apply immediately and are saved for the next launch. [Vencord’s MessageClickActions](https://vencord.dev/plugins/MessageClickActions)
 - **Themes** lists local themes. Turn on **Blue Hour** for three slate-blue backgrounds. Open its **Settings** to blend the theme with Discord’s original palette at 50%. Selection, blending, and **Use Discord Default** apply immediately in saved theme mode. Flarecord remembers your selection for the next launch.
 
@@ -87,7 +88,7 @@ cargo build --locked
 cargo test --locked
 ```
 
-The automated tests cover palette discovery and edits, theme parsing, plugin actions and time limits, and sidebar navigation. They run without Discord. Offline client checks on both supported builds covered startup, hook installation, and construction of the Plugins catalog. Test the installer on a disposable client tree. Start Phoenix through the stock launcher, then uninstall and compare the restored executable with the original. To verify signed-in behavior, open both Flarecord tabs, try live theme changes, and test the built-in plugin controls and sounds. Keep client binaries, account data, and local reference checkouts out of the repository.
+The automated tests cover palette discovery and edits, theme parsing, plugin actions and time limits, sound settings, and sidebar navigation. They run without Discord. Offline client checks on both supported builds covered startup, hook installation, and construction of the Plugins catalog. Test the installer on a disposable client tree. Start Phoenix through the stock launcher, then uninstall and compare the restored executable with the original. To verify signed-in behavior, open both Flarecord tabs, try live theme changes, and test the built-in plugin controls and sounds. Keep client binaries, account data, and local reference checkouts out of the repository.
 
 ## License
 

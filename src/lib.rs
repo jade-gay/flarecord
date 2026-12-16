@@ -5,6 +5,7 @@ mod client;
 mod composer_buttons;
 mod live_theme;
 mod message_click_actions;
+mod notification_volume;
 mod one_ping_per_dm;
 mod palette;
 mod preferences;
@@ -121,6 +122,16 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
         let _ = writeln!(
             io::stderr().lock(),
             "Flarecord: startup theme skipped: {error}"
+        );
+    }
+    let volume_plugin = prefs.plugins.get(notification_volume::ID);
+    if (native_preview || volume_plugin.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = notification_volume::install(base, client.build, volume_plugin)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            notification_volume::NAME
         );
     }
     let composer_plugin = prefs.plugins.get(composer_buttons::ID);
