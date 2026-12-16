@@ -47,7 +47,12 @@ pub fn apply_colors(palette: &mut [u8], colors: BackgroundColors, muted: bool) -
                 .filter(|rgba| is_rgb(&rgba[..6]) && &rgba[6..] == b"ff\"")
                 .ok_or_else(|| io::Error::other("unexpected Mana background color"))?;
             if muted {
-                for (original, theme) in rgba[..6].chunks_exact_mut(2).zip(color.chunks_exact(2)) {
+                for (original, theme) in rgba[..6]
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(color.as_chunks::<2>().0)
+                {
                     let decode = |hex: &[u8]| {
                         u16::from_str_radix(std::str::from_utf8(hex).unwrap(), 16).unwrap()
                     };
