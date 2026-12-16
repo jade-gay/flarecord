@@ -5,6 +5,7 @@ mod client;
 mod composer_buttons;
 mod live_theme;
 mod message_click_actions;
+mod one_ping_per_dm;
 mod palette;
 mod preferences;
 mod settings;
@@ -130,6 +131,16 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
             io::stderr().lock(),
             "Flarecord: {}: {error}",
             composer_buttons::NAME
+        );
+    }
+    let ping_plugin = prefs.plugins.get(one_ping_per_dm::ID);
+    if (native_preview || ping_plugin.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = one_ping_per_dm::install(base, client.build, ping_plugin)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            one_ping_per_dm::NAME
         );
     }
     let click_plugin = prefs.plugins.get(message_click_actions::ID);

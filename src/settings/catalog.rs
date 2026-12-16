@@ -11,7 +11,7 @@ use crate::addons::{Source, plugins, themes};
 use crate::client::NativeBuild;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
-use crate::{composer_buttons, message_click_actions};
+use crate::{composer_buttons, message_click_actions, one_ping_per_dm};
 
 const FILTER_DISMISS: u64 = u64::MAX;
 static NATIVE: OnceLock<Native> = OnceLock::new();
@@ -90,10 +90,11 @@ enum Content {
 }
 
 impl Entry {
-    fn built_in_plugins() -> [Self; 3] {
+    fn built_in_plugins() -> [Self; 4] {
         [
             (composer_buttons::ID, plugins::composer()),
             (BLOCK_TELEMETRY_ID, plugins::telemetry()),
+            (one_ping_per_dm::ID, plugins::one_ping_per_dm()),
             (message_click_actions::ID, plugins::message_click_actions()),
         ]
         .map(|(id, plugin)| Self {
@@ -545,6 +546,8 @@ fn update_plugin(
     if id == composer_buttons::ID {
         // The live App belongs to this catalog event on the GPUI thread.
         unsafe { composer_buttons::update(app, edit) }
+    } else if id == one_ping_per_dm::ID {
+        one_ping_per_dm::update(edit)
     } else if id == message_click_actions::ID {
         unsafe { message_click_actions::update(app, edit) }
     } else {
