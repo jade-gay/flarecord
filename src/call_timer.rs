@@ -86,6 +86,10 @@ fn duration(seconds: u64) -> String {
     text
 }
 
+pub(crate) unsafe fn watch_updater(app: *mut c_void, visible: bool) {
+    unsafe { native::watch_updater(app, visible) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -53,4 +53,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" dist/* --verify-tag --title "Flarecord $RELEASE_TAG" --notes 'Linux x86-64. Quit Discord before installing or updating.'
+        run: gh release create "$RELEASE_TAG" dist/* --verify-tag --title "Flarecord $RELEASE_TAG" --notes 'Linux x86-64 with glibc 2.35 or newer. The curl installer restarts the selected Phoenix copy after a successful change. Installed clients can update through Flarecord Settings.'

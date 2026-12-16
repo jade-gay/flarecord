@@ -4,13 +4,13 @@ Flarecord is an independently developed client mod for Discord Phoenix on Linux 
 
 ## Quick install
 
-Quit Discord, then run:
+Run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jade-gay/flarecord/main/install.sh | bash
 ```
 
-Choose **Install or update** or **Uninstall**. The installer finds Phoenix in your Discord configuration directory and asks which copy to use if it finds more than one. Run it as your normal user. After installing, use your usual Discord shortcut with the Phoenix distribution selected.
+Choose **Install or update** or **Uninstall**. The installer finds Phoenix in your Discord configuration directory and asks which copy to use if it finds more than one. Run it as your normal user. If the selected `discord-phoenix` copy is running, the installer restarts it after a successful change, preserving its launch arguments. Otherwise, open your usual Discord shortcut with the Phoenix distribution selected.
 
 To skip the menu:
 
@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/jade-gay/flarecord/main/install.sh 
 curl -fsSL https://raw.githubusercontent.com/jade-gay/flarecord/main/install.sh | bash -s -- uninstall
 ```
 
-You can add the path to `discord-phoenix` after either command. The script downloads the latest [release](https://github.com/jade-gay/flarecord/releases/latest), checks its SHA-256 checksum, and runs the bundled installer. It needs Bash, curl, tar, and the usual GNU coreutils. Release binaries require Linux x86-64 with glibc 2.35 or newer. Uninstall restores Phoenix and keeps your Flarecord preferences and add-ons. Rerun the installer after a supported Phoenix update.
+You can add the path to `discord-phoenix` after either command. The script downloads the latest [release](https://github.com/jade-gay/flarecord/releases/latest), checks its SHA-256 checksum, and runs the bundled installer. It needs Bash, curl, tar, GNU coreutils, and `setsid` from util-linux. Release binaries require Linux x86-64 with glibc 2.35 or newer. Uninstall restores Phoenix and keeps your Flarecord preferences and add-ons. Rerun the installer after a supported Phoenix update.
 
 ## Build
 
@@ -70,7 +70,7 @@ target/release/flarecord "$phoenix" "${phoenix}-flarecord" '#28384a'
 
 The launcher needs `libflarecord.so` at a path without whitespace or colons. On a newer build, startup theming continues when the palette still passes validation. Flarecord reports native features that need a verified build profile. If the palette format also changes, launch mode uses Discord’s default colors. When Block Telemetry is enabled, the launcher requires a supported transport hook before starting Discord.
 
-### Plugins and themes
+### Plugins, themes, and updates
 
 Installed mode loads your saved theme and enables the Flarecord category in User Settings. For manual launches, the equivalent command is
 
@@ -79,6 +79,8 @@ FLARECORD_SETTINGS_PREVIEW=1 target/release/flarecord launch --installed --saved
 ```
 
 Scroll down the Plugins and Themes tabs to browse the full lists.
+
+The **Updater** tab shows the installed Flarecord version and checks the latest stable [GitHub release](https://github.com/jade-gay/flarecord/releases/latest) at startup and every 30 minutes. **Refresh** checks immediately. When a newer release is available, **Download and install update** downloads the Linux archive and verifies its SHA-256 checksum, then runs its installer against this Phoenix copy. Discord restarts after installation with the same launch arguments. Failed downloads, checksum checks, or installations leave Discord running and show an error. In-app installation requires installed mode; manual preload launches can check releases but should update using the installer. The updater uses the same command-line download tools as the shell installer.
 
 - **Plugins** lists local plugins. Use the status dropdown to show all, enabled, or disabled plugins. Turn on **Focus Prompt** and open its **Settings** to choose a brief reminder or run **Show reminder**. Disabling the plugin removes its action immediately.
 - Turn on **Hide Composer Buttons** under **Plugins** to hide the Nitro gift, GIF, sticker, emoji, and Apps & Commands buttons. Use the plugin’s gear icon to choose which buttons to hide. The main switch and each option apply immediately and are saved for the next launch. The message field, attachment menu, and send controls stay available.
@@ -111,7 +113,7 @@ bash -n install.sh
 python3 tests/test_installer.py
 ```
 
-The automated tests cover palette discovery and edits, full-palette RGB and opacity preservation, Macchiato parsing and blending, theme parsing, plugin actions and time limits, sound settings, and sidebar navigation. They run without Discord. Offline client checks on both supported builds covered startup, hook installation, and construction of the Plugins catalog. Macchiato passed offline startup and signed-out first-frame checks on both builds at full strength, 50% blend, and stock defaults. All 752 native color lookups were verified; install, reinstall, and uninstall restored both disposable executables byte for byte. Signed-in visual coverage, live theme switching, and high-contrast or color-filter interactions still need verification. Test the installer on a disposable client tree. Start Phoenix through the stock launcher, then uninstall and compare the restored executable with the original. To verify signed-in behavior, open both Flarecord tabs, try live theme changes, and test the built-in plugin controls and sounds. Keep client binaries, account data, and local reference checkouts out of the repository.
+The automated tests cover palette discovery and edits, full-palette RGB and opacity preservation, Macchiato parsing and blending, theme parsing, plugin actions and time limits, sound settings, sidebar navigation, GitHub release selection, checksum rejection, and update/restart ordering. They run without Discord. Offline client checks on both supported builds covered startup, hook installation, and construction of the Plugins catalog. Macchiato passed offline startup and signed-out first-frame checks on both builds at full strength, 50% blend, and stock defaults. All 752 native color lookups were verified; install, reinstall, and uninstall restored both disposable executables byte for byte. Signed-in visual coverage, live theme switching, and high-contrast or color-filter interactions still need verification. Test the installer on a disposable client tree. Start Phoenix through the stock launcher, then uninstall and compare the restored executable with the original. To verify signed-in behavior, open all three Flarecord tabs, check updater status and refresh, try live theme changes, and test the built-in plugin controls and sounds. Keep client binaries, account data, and local reference checkouts out of the repository.
 
 The release workflow builds and checks the Linux binaries on Ubuntu 22.04. A manual workflow run produces a downloadable archive and checksum without publishing. Pushing a version tag such as `v0.1.0` publishes those files as a GitHub release for the curl installer.
 

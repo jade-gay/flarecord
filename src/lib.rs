@@ -13,6 +13,7 @@ mod palette;
 mod preferences;
 mod settings;
 mod telemetry;
+mod updater;
 
 use std::env;
 use std::ffi::{c_int, c_ulong, c_void};
@@ -205,6 +206,7 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
         let modal = changed_color(BACKGROUND_TOKENS[MODAL_BACKGROUND]);
         let saved_theme = theme == "--saved-theme";
         settings::install_preview(base, client.build, saved_theme, background, modal)?;
+        updater::start();
         if saved_theme {
             live_theme::install(base, client.build, original, &desired)?;
         }

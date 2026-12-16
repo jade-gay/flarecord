@@ -263,7 +263,9 @@ unsafe extern "C-unwind" fn render_layer(
         generation: context.entity.generation,
         index: context.entity.index,
     }));
-    if let Some(tab) = active_tab(window, context.app) {
+    let tab = active_tab(window, context.app);
+    unsafe { crate::call_timer::watch_updater(context.app, tab == Some(Tab::Updater)) };
+    if let Some(tab) = tab {
         let close = catalog::render_dialog(output, tab, context.app);
         catalog::register_escape(window, context.app, tab, close);
     }
@@ -350,6 +352,14 @@ unsafe fn select_page(page: &Page, selection: Selection, host: *mut c_void, cont
     }
 }
 
+pub(super) fn refresh_updater(app: *mut c_void) {
+    if let Some(view) = VIEW.get().filter(|view| view.app == app)
+        && selection_for(view).is_some_and(|selection| selection.tab == Tab::Updater)
+    {
+        refresh(view.window, app);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +432,10 @@ mod tests {
         unsafe { click(ptr::from_mut(&mut theme).cast(), window, context.app) };
         unsafe { render_section(ptr::null_mut(), 0, &section) };
         assert_eq!(selected(window), Some(Tab::Themes));
+        let mut updater = Tab::Updater as u64;
+        unsafe { click(ptr::from_mut(&mut updater).cast(), window, context.app) };
+        unsafe { render_section(ptr::null_mut(), 0, &section) };
+        assert_eq!(selected(window), Some(Tab::Updater));
         unsafe { set_page(section.host, 8, section.context) };
         unsafe { render_section(ptr::null_mut(), 0, &section) };
         assert_eq!(selected(window), None);
@@ -429,7 +443,7 @@ mod tests {
         unsafe { set_page(section.host, CARRIER_PAGE, section.context) };
         unsafe { render_section(ptr::null_mut(), 0, &section) };
         assert_eq!(NATIVE.load(Ordering::Relaxed), 2);
-        assert_eq!(CUSTOM.load(Ordering::Relaxed), 2);
+        assert_eq!(CUSTOM.load(Ordering::Relaxed), 3);
     }
 
     unsafe extern "C-unwind" fn render_sidebar(

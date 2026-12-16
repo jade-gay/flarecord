@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -144,6 +145,42 @@ cp "$TEST_RELEASE/${url##*/}" "$output"
         code, output = self.run_installer("install", str(target), answers=(("Continue?", "y"),))
         self.assertEqual(code, 0, output)
         self.assertEqual(self.log.read_text().splitlines(), ["install", str(target)])
+
+    def start_phoenix(self):
+        target = self.phoenix()
+        shutil.copyfile(shutil.which("sleep"), target)
+        target.chmod(0o700)
+        process = subprocess.Popen([str(target), "60"])
+
+        def cleanup():
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=2)
+        self.addCleanup(cleanup)
+        return target, process
+
+    def test_restarts_running_phoenix_with_its_arguments(self):
+        target, process = self.start_phoenix()
+        restart_log = self.root / "restart"
+        self.env["TEST_RESTART_LOG"] = str(restart_log)
+        # Record the detached relaunch without leaving a background client.
+        self.stub("setsid", 'printf "%s\\n" "$@" > "$TEST_RESTART_LOG"\n')
+        code, output = self.run_installer("install", str(target), answers=(("Continue?", "y"),))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(process.wait(timeout=2), -15)
+        deadline = time.monotonic() + 2
+        while not restart_log.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(restart_log.read_text().splitlines(), ["--fork", str(target), "60"])
+        self.assertIn("Restarting discord-phoenix", output)
+
+    def test_failed_install_leaves_running_phoenix_alone(self):
+        target, process = self.start_phoenix()
+        self.env["TEST_NATIVE_EXIT"] = "17"
+        code, output = self.run_installer("install", str(target), answers=(("Continue?", "y"),))
+        self.assertEqual(code, 17, output)
+        self.assertIsNone(process.poll())
+        self.assertNotIn("Restarting discord-phoenix", output)
 
     def test_cancellation(self):
         self.phoenix()

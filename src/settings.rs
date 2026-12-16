@@ -13,6 +13,7 @@ mod page;
 enum Tab {
     Plugins,
     Themes,
+    Updater,
 }
 
 use crate::client::NativeBuild;
@@ -96,6 +97,7 @@ unsafe extern "C-unwind" fn tab_clicked(capture: *mut u8, window: *mut c_void, a
     let tab = match unsafe { capture.cast::<u64>().read() } {
         0 => Tab::Plugins,
         1 => Tab::Themes,
+        2 => Tab::Updater,
         _ => return,
     };
     page::open(window, app, tab);
@@ -126,6 +128,7 @@ impl SidebarRow {
         let (id, label) = match tab {
             Tab::Plugins => ("flarecord-plugins", "Plugins"),
             Tab::Themes => ("flarecord-themes", "Themes"),
+            Tab::Updater => ("flarecord-updater", "Updater"),
         };
         let label = StaticText::new(label);
         let capture = [tab as u64, 0, 0, 0];
@@ -318,16 +321,23 @@ unsafe extern "C-unwind" fn render_with_category(
             let heading = SidebarRow::category(settings, "FLARECORD_SETTINGS_CATEGORY", CATEGORY);
             let current = page::selected(window);
             rows.insert(index, heading, settings.grow);
-            for (offset, tab) in [Tab::Plugins, Tab::Themes].into_iter().enumerate() {
+            for (offset, tab) in [Tab::Plugins, Tab::Themes, Tab::Updater]
+                .into_iter()
+                .enumerate()
+            {
                 let row = SidebarRow::tab(settings, tab, current == Some(tab));
                 rows.insert(index + offset + 1, row, settings.grow);
             }
             if has_following_rows {
-                rows.insert(index + 3, SidebarRow::separator(settings), settings.grow);
+                rows.insert(index + 4, SidebarRow::separator(settings), settings.grow);
             }
         }
     }
     unsafe { original(output, props, window, context) }
+}
+
+pub(crate) fn refresh_updater(app: *mut c_void) {
+    page::refresh_updater(app);
 }
 
 #[cfg(test)]
@@ -511,13 +521,14 @@ mod tests {
         };
         assert_eq!(other.len, 0);
         let owned = unsafe { Vec::from_raw_parts(rows.data, rows.len, rows.capacity) };
-        assert_eq!(owned.len(), 7);
+        assert_eq!(owned.len(), 8);
         for (row, label) in owned.iter().zip([
             Some("Account"),
             None,
             Some("Flarecord"),
             Some("Plugins"),
             Some("Themes"),
+            Some("Updater"),
             None,
             Some("Utility"),
         ]) {

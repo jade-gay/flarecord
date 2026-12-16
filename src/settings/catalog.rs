@@ -64,6 +64,8 @@ enum Action {
     MixTheme(String),
     OpenThemesFolder,
     ReloadThemes,
+    RefreshUpdates,
+    DownloadUpdate,
     EnablePlugin(String),
     PluginOption(String, String),
     RunPlugin(String),
@@ -117,6 +119,7 @@ impl Entry {
         let content = source.text.and_then(|text| match tab {
             Tab::Plugins => plugins::inspect(&text).map(Content::Plugin),
             Tab::Themes => themes::parse(&text).map(|_| Content::Theme),
+            Tab::Updater => unreachable!("updater has no add-ons"),
         });
         let name = match &content {
             Ok(Content::Plugin(plugin)) => plugin.name.clone(),
@@ -153,9 +156,14 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             live_theme::catalog_colors().map(|(background, _)| native.with_background(background));
         let native = updated.as_ref().unwrap_or(native);
         state.actions.clear();
+        if tab == Tab::Updater {
+            let content = updater_page(native, state);
+            return native.finish(native.scroll_page(content, "flarecord-updater"), output);
+        }
         let scroll_id = match tab {
             Tab::Plugins => state.filter.scroll_id(),
             Tab::Themes => "flarecord-themes",
+            Tab::Updater => unreachable!(),
         };
         let mut content = native.child(native.page(), toolbar(native, state, tab));
 
@@ -163,6 +171,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             let sources = match tab {
                 Tab::Plugins => plugins::sources(),
                 Tab::Themes => themes::sources(),
+                Tab::Updater => unreachable!(),
             }?;
             Ok((prefs, sources))
         });
@@ -223,9 +232,48 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
     })
 }
 
+fn updater_page(native: &Native, state: &mut CatalogState) -> Div {
+    let view = crate::updater::view();
+    let mut content = native.page();
+    content = native.child(content, native.heading("Updater", 20.0));
+    let mut card = native.card();
+    card = native.child(card, native.heading("Flarecord updates", 16.0));
+    card = native.child(card, native.description(&view.message));
+    card = native.child(
+        card,
+        native.description(
+            "Checks GitHub releases every 30 minutes. Installing an update restarts Discord.",
+        ),
+    );
+    let mut controls = native.card_grid();
+    if !view.busy {
+        controls = button(native, state, controls, "Refresh", Action::RefreshUpdates);
+    }
+    if view.can_update {
+        controls = button(
+            native,
+            state,
+            controls,
+            "Download and install update",
+            Action::DownloadUpdate,
+        );
+    }
+    card = native.child(card, controls);
+    if let Some((_, message)) = state
+        .message
+        .as_ref()
+        .filter(|(tab, _)| *tab == Tab::Updater)
+    {
+        card = native.child(card, native.description(message));
+    }
+    content = native.child(content, card);
+    content
+}
+
 fn toolbar(native: &Native, state: &mut CatalogState, tab: Tab) -> Div {
     let mut toolbar = native.stack(true, 8.0);
     match tab {
+        Tab::Updater => unreachable!(),
         Tab::Plugins => {
             let mut info = native.card();
             info = native.child(info, native.heading("Plugin Management", 15.0));
@@ -366,6 +414,7 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> 
             let sources = match tab {
                 Tab::Plugins => plugins::sources(),
                 Tab::Themes => themes::sources(),
+                Tab::Updater => unreachable!(),
             }?;
             let source = sources
                 .into_iter()
@@ -662,6 +711,8 @@ fn apply(
                 prefs.muted_themes.insert(id, muted);
             });
         }
+        (Action::RefreshUpdates, None) => crate::updater::refresh(),
+        (Action::DownloadUpdate, None) => crate::updater::download()?,
         (Action::OpenThemesFolder, None) => {
             themes::open_folder()?;
         }

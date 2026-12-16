@@ -124,6 +124,7 @@ struct UiState {
     observed_status: bool,
     connected: bool,
     next_tick: Option<Instant>,
+    updater_tick: Option<Instant>,
 }
 
 thread_local! {
@@ -326,13 +327,21 @@ unsafe extern "C-unwind" fn dispatch(
     context: Raw,
 ) -> Raw {
     let native = NATIVE.get().expect("installed CallTimer");
-    let Some(tick) = UI.with_borrow(|state| state.next_tick) else {
+    let Some(tick) =
+        UI.with_borrow(|state| state.next_tick.into_iter().chain(state.updater_tick).min())
+    else {
         return unsafe { (native.dispatch)(out, data, seconds, nanos, context) };
     };
     let (seconds, nanos) = deadline_timeout(tick, Instant::now(), seconds, nanos);
     let result = unsafe { (native.dispatch)(out, data, seconds, nanos, context) };
     let due = UI.with_borrow_mut(|state| {
-        if state.next_tick.is_some_and(|at| at <= Instant::now()) {
+        let updater_due = state.updater_tick.is_some_and(|at| at <= Instant::now());
+        if updater_due {
+            // The next Settings layer render renews this deadline. Closing
+            // Settings therefore stops UI polling while release checks continue.
+            state.updater_tick = None;
+        }
+        if state.next_tick.is_some_and(|at| at <= Instant::now()) || updater_due {
             state.next_tick = None;
             state.app_cell
         } else {
@@ -402,6 +411,7 @@ unsafe fn refresh_after_dispatch(native: &'static Native, cell: Raw) {
         let _app = AppGuard { cell, native };
 
         depth.write(1);
+        crate::settings::refresh_updater(app);
         (native.refresh_windows)(app);
         (native.finish_update)(app);
         (native.post_update)(cell);
@@ -420,6 +430,23 @@ impl Slot {
         }
         Ok(target)
     }
+}
+
+// Reuse the checked event-loop deadline and AppCell ownership for updater status.
+pub(super) unsafe fn watch_updater(app: Raw, visible: bool) {
+    if !installed() {
+        return;
+    }
+    unsafe { remember_app(app) };
+    UI.with_borrow_mut(|state| {
+        if visible {
+            state
+                .updater_tick
+                .get_or_insert_with(|| Instant::now() + Duration::from_secs(1));
+        } else {
+            state.updater_tick = None;
+        }
+    });
 }
 
 #[cfg(test)]

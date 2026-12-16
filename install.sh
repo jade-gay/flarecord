@@ -66,8 +66,9 @@ main() {
         esac
     fi
     [[ -f $target && -x $target ]] || fail "Not an executable: $target"
+    target=$(readlink -f -- "$target")
     printf '\nPhoenix: %s\n' "$target"
-    printf 'Quit Discord before continuing.\n'
+    printf 'Discord will restart after a successful install or uninstall if this copy is running.\n'
     read -r -p 'Continue? [y/N] ' answer </dev/tty || return 1
     case "$answer" in
         y|Y|yes|YES) ;;
@@ -75,7 +76,7 @@ main() {
     esac
 
     local dependency
-    for dependency in curl tar sha256sum mktemp; do
+    for dependency in curl tar sha256sum mktemp readlink nohup setsid; do
         command -v "$dependency" >/dev/null || fail "Install $dependency and try again."
     done
     # Use the home directory because /tmp can be mounted with noexec.
@@ -102,7 +103,46 @@ main() {
     [[ -f $work/flarecord && ! -L $work/flarecord && -f $work/libflarecord.so && ! -L $work/libflarecord.so ]] ||
         fail 'The release is missing its binaries.'
     chmod 700 "$work/flarecord"
+    # Match the executable, not the truncated process name shown by ps/pgrep.
+    # Save arguments before installation replaces the executable's inode.
+    local proc pid executable restart_cwd=$PWD
+    local -a running=() restart_args=()
+    for proc in /proc/[0-9]*; do
+        [[ $proc/exe -ef $target ]] || continue
+        pid=${proc##*/}
+        running+=("$pid")
+        if [[ ${#restart_args[@]} == 0 ]]; then
+            mapfile -d '' -t restart_args <"$proc/cmdline" || true
+            restart_cwd=$(readlink "$proc/cwd") || restart_cwd=$PWD
+        fi
+    done
     "$work/flarecord" "$action" "$target"
+    if (( ${#running[@]} != 0 )); then
+        printf '\nRestarting discord-phoenix...\n'
+        for pid in "${running[@]}"; do
+            executable=$(readlink "/proc/$pid/exe") || continue
+            [[ $executable == "$target" || $executable == "$target (deleted)" ]] || continue
+            kill -TERM "$pid" 2>/dev/null || true
+        done
+        local attempt alive
+        for ((attempt=0; attempt<300; attempt++)); do
+            alive=0
+            for pid in "${running[@]}"; do
+                executable=$(readlink "/proc/$pid/exe") || continue
+                if [[ $executable == "$target" || $executable == "$target (deleted)" ]]; then
+                    alive=1
+                fi
+            done
+            (( alive == 0 )) && break
+            sleep 0.1
+        done
+        (( alive == 0 )) || fail 'Discord did not exit. Close it and reopen it to load the change.'
+        # Keep the selected executable and its profile arguments. Detach from the
+        # curl installer's terminal so closing it does not close Discord again.
+        (unset LD_PRELOAD FLARECORD_LAUNCH_PID FLARECORD_BACKGROUND
+         cd -- "$restart_cwd" || exit 1
+         nohup setsid --fork "$target" "${restart_args[@]:1}" </dev/null >/dev/null 2>&1)
+    fi
     if [[ $action == install ]]; then
         printf '\nDone. Open Discord with the Phoenix distribution selected.\n'
     else
