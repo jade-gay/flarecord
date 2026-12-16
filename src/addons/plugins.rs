@@ -6,7 +6,7 @@ use rquickjs::{Context, Function, Object, Runtime};
 use serde::Deserialize;
 
 use super::{Source, local_sources};
-use crate::composer_buttons;
+use crate::{composer_buttons, message_click_actions};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +100,28 @@ pub(crate) fn telemetry() -> Plugin {
         description: "Block Discord analytics, client metrics, and automatic crash reports. Restart Discord to apply changes.".into(),
         author: None,
         settings: BTreeMap::new(),
+        action: None,
+    }
+}
+
+pub(crate) fn message_click_actions() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: message_click_actions::NAME.into(),
+        description: message_click_actions::DESCRIPTION.into(),
+        author: None,
+        settings: message_click_actions::OPTIONS
+            .into_iter()
+            .map(|(key, label, default)| {
+                (
+                    key.into(),
+                    Setting {
+                        label: label.into(),
+                        default,
+                    },
+                )
+            })
+            .collect(),
         action: None,
     }
 }

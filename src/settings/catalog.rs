@@ -1,4 +1,4 @@
-mod native;
+pub(crate) mod native;
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -9,9 +9,9 @@ use self::native::{Div, Native};
 use super::{Tab, page};
 use crate::addons::{Source, plugins, themes};
 use crate::client::NativeBuild;
-use crate::composer_buttons;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
+use crate::{composer_buttons, message_click_actions};
 
 const FILTER_DISMISS: u64 = u64::MAX;
 static NATIVE: OnceLock<Native> = OnceLock::new();
@@ -90,10 +90,11 @@ enum Content {
 }
 
 impl Entry {
-    fn built_in_plugins() -> [Self; 2] {
+    fn built_in_plugins() -> [Self; 3] {
         [
             (composer_buttons::ID, plugins::composer()),
             (BLOCK_TELEMETRY_ID, plugins::telemetry()),
+            (message_click_actions::ID, plugins::message_click_actions()),
         ]
         .map(|(id, plugin)| Self {
             id: id.into(),
@@ -544,6 +545,8 @@ fn update_plugin(
     if id == composer_buttons::ID {
         // The live App belongs to this catalog event on the GPUI thread.
         unsafe { composer_buttons::update(app, edit) }
+    } else if id == message_click_actions::ID {
+        unsafe { message_click_actions::update(app, edit) }
     } else {
         Preferences::update(|prefs| edit(prefs.plugins.entry(id).or_default()))
     }

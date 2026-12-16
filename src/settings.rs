@@ -5,6 +5,7 @@ use std::ptr;
 use std::sync::OnceLock;
 
 mod catalog;
+pub(crate) use catalog::native::{CallbackTable, MousePress, Native as CatalogNative};
 mod page;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

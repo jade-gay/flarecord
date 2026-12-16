@@ -120,7 +120,7 @@ type BuildDismiss = unsafe extern "C-unwind" fn(
 type RegisterDismiss = unsafe extern "C-unwind" fn(*mut Dismiss, *mut c_void, *mut c_void);
 
 #[derive(Clone, Copy)]
-pub(super) struct Native {
+pub(crate) struct Native {
     colors: CatalogColors,
     caller: usize,
     new_div: NewDiv,
@@ -145,7 +145,7 @@ pub(super) struct Native {
 
 // Each slot is a Rust Fn vtable. The shared slot receives the payload at Rc + 16.
 #[repr(C)]
-struct CallbackTable<F> {
+pub(crate) struct CallbackTable<F> {
     drop: Option<unsafe extern "C-unwind" fn(*mut u64)>,
     size: usize,
     align: usize,
@@ -166,6 +166,13 @@ impl<F: Copy> CallbackTable<F> {
         }
     }
 
+    pub(crate) const fn with_capture(call: F, size: usize) -> Self {
+        Self {
+            size,
+            ..Self::new(call)
+        }
+    }
+
     const fn zero_sized(call: F) -> Self {
         Self {
             size: 0,
@@ -178,7 +185,8 @@ impl<F: Copy> CallbackTable<F> {
 type ButtonClick = unsafe extern "C-unwind" fn(*const u64, *const c_void, *mut c_void, *mut c_void);
 type SwitchClick = unsafe fn(*const u64, u8, *mut c_void, *mut c_void);
 type ModalClose = unsafe extern "C-unwind" fn(*const u64, *mut c_void, *mut c_void);
-type MousePress = unsafe fn(*const u64, *const c_void, u8, *const c_void, *mut c_void, *mut c_void);
+pub(crate) type MousePress =
+    unsafe fn(*const u64, *const c_void, u8, *const c_void, *mut c_void, *mut c_void);
 
 static BUTTON_CLICK: CallbackTable<ButtonClick> = CallbackTable::new(button_clicked);
 static SWITCH_CLICK: CallbackTable<SwitchClick> = CallbackTable::new(switch_clicked);
@@ -302,7 +310,7 @@ impl Native {
         }
     }
 
-    pub(super) fn new(base: usize, build: NativeBuild, background: Option<[u8; 3]>) -> Self {
+    pub(crate) fn new(base: usize, build: NativeBuild, background: Option<[u8; 3]>) -> Self {
         // The launcher and loader have both verified the Phoenix build.
         unsafe {
             Self {
@@ -559,6 +567,26 @@ impl Native {
             });
             listeners.len += 1;
         }
+    }
+
+    pub(crate) unsafe fn hovered(&self, hitbox: *const c_void, window: *mut c_void) -> bool {
+        unsafe { (self.is_hovered)(hitbox, window) }
+    }
+
+    pub(crate) unsafe fn wrap_message_row(
+        &self,
+        output: *mut c_void,
+        data: [u64; 2],
+        handler: &'static CallbackTable<MousePress>,
+    ) {
+        let mut root = self.stack(true, 0.0);
+        unsafe {
+            let capture = (self.allocate)(8, size_of::<[u64; 2]>()).cast::<[u64; 2]>();
+            capture.write(data);
+            self.listen(&mut root, capture.cast(), handler);
+            self.push(&mut root, output.cast());
+        }
+        self.finish(root, output);
     }
 
     fn control_press(&self, div: Div, action: u64, checked: Option<bool>) -> Div {

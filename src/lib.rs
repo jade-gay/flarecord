@@ -4,6 +4,7 @@ mod addons;
 mod client;
 mod composer_buttons;
 mod live_theme;
+mod message_click_actions;
 mod palette;
 mod preferences;
 mod settings;
@@ -21,6 +22,7 @@ use palette::{BACKGROUND_TOKENS, MODAL_BACKGROUND, apply_colors, is_rgb, recolor
 const AT_PHDR: c_ulong = 3;
 const PROT_READ: c_int = 1;
 const PROT_WRITE: c_int = 2;
+const PROT_EXEC: c_int = 4;
 
 unsafe extern "C" {
     fn getauxval(kind: c_ulong) -> c_ulong;
@@ -58,6 +60,20 @@ extern "C" fn initialize() {
     };
     if let Err(error) = result {
         let _ = writeln!(io::stderr().lock(), "Flarecord: {error}");
+    }
+}
+
+type RefreshWindows = unsafe extern "C-unwind" fn(*mut c_void);
+
+fn window_refresh(base: usize, build: NativeBuild) -> io::Result<RefreshWindows> {
+    let slot = base + build.offset(0x18b72660, 0x19fcedb8);
+    let target = base + build.offset(0x1412bfc0, 0x150e1280);
+    // Both callers select a verified native build before reading its RELRO slot.
+    unsafe {
+        if ptr::with_exposed_provenance::<usize>(slot).read() != target {
+            return Err(io::Error::other("unexpected GPUI window refresh target"));
+        }
+        Ok(ptr::with_exposed_provenance::<RefreshWindows>(slot).read())
     }
 }
 
@@ -114,6 +130,16 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
             io::stderr().lock(),
             "Flarecord: {}: {error}",
             composer_buttons::NAME
+        );
+    }
+    let click_plugin = prefs.plugins.get(message_click_actions::ID);
+    if (native_preview || click_plugin.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = message_click_actions::install(base, client.build, click_plugin)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            message_click_actions::NAME
         );
     }
     if settings_preview && !native_preview {

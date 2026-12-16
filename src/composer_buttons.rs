@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::client::NativeBuild;
 use crate::preferences::{PluginPreferences, Preferences};
-use crate::{PROT_READ, PROT_WRITE, getpagesize, mprotect};
+use crate::{PROT_READ, PROT_WRITE, RefreshWindows, getpagesize, mprotect, window_refresh};
 
 pub(crate) const ID: &str = "builtin/hide-composer-buttons";
 pub(crate) const NAME: &str = "Hide Composer Buttons";
@@ -56,7 +56,6 @@ type RenderButton = unsafe extern "C-unwind" fn(
     *mut c_void,
 ) -> *mut usize;
 type RegisterButton = unsafe extern "C-unwind" fn(*mut c_void, RenderButton, u8, *const c_void);
-type RefreshWindows = unsafe extern "C-unwind" fn(*mut c_void);
 
 struct Registration {
     renderers: [usize; BUTTONS.len()],
@@ -85,26 +84,22 @@ pub(crate) fn install(
     build: NativeBuild,
     preferences: Option<&PluginPreferences>,
 ) -> io::Result<()> {
-    let (register_slot, register, refresh_slot, refresh, renderers) = match build {
+    let (register_slot, register, renderers) = match build {
         NativeBuild::V101321 => (
             0x18951e68,
             0xf40ee94,
-            0x18b72660,
-            0x1412bfc0,
             [0xbd6e226, 0xcf09d01, 0xcf0acd9, 0xcf0a461, 0xdc3c881],
         ),
         NativeBuild::V101652 => (
             0x19df63a0,
             0xf44cbea,
-            0x19fcedb8,
-            0x150e1280,
             [0xbae4b66, 0xce3e40a, 0xce3f618, 0xce3ebf4, 0xddb3d19],
         ),
         NativeBuild::Unknown => return Err(io::Error::other("unverified Phoenix composer")),
     };
     let address = base + register_slot;
     let slot = ptr::with_exposed_provenance_mut::<RegisterButton>(address);
-    let refresh_slot = ptr::with_exposed_provenance::<RefreshWindows>(base + refresh_slot);
+    let refresh_windows = window_refresh(base, build)?;
     let page_size = unsafe { getpagesize() } as usize;
     let page = ptr::with_exposed_provenance_mut(address / page_size * page_size);
 
@@ -115,9 +110,6 @@ pub(crate) fn install(
             return Err(io::Error::other(
                 "unexpected composer button registration target",
             ));
-        }
-        if refresh_slot.cast::<usize>().read() != base + refresh {
-            return Err(io::Error::other("unexpected GPUI window refresh target"));
         }
         if mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0 {
             return Err(io::Error::last_os_error());
@@ -133,7 +125,7 @@ pub(crate) fn install(
         REGISTRATION.get_or_init(|| Registration {
             renderers: renderers.map(|offset| base + offset),
             original,
-            refresh_windows: refresh_slot.read(),
+            refresh_windows,
             hidden: AtomicU8::new(hidden_buttons(preferences)),
         });
     }
