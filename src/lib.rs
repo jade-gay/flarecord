@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 mod addons;
+mod call_timer;
 mod client;
 mod composer_buttons;
 mod disable_call_idle;
@@ -173,6 +174,17 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
             io::stderr().lock(),
             "Flarecord: {}: {error}",
             disable_call_idle::NAME
+        );
+    }
+    let timer = prefs.plugins.get(call_timer::ID);
+    if call_timer::supported(client.build)
+        && (native_preview || timer.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = call_timer::install(base, client.build, timer)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            call_timer::NAME
         );
     }
     if settings_preview && !native_preview {

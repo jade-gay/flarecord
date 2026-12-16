@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{Source, local_sources};
 use crate::{
-    composer_buttons, disable_call_idle, message_click_actions, notification_volume,
+    call_timer, composer_buttons, disable_call_idle, message_click_actions, notification_volume,
     one_ping_per_dm,
 };
 
@@ -156,6 +156,17 @@ pub(crate) fn notification_volume() -> Plugin {
         api_version: 1,
         name: notification_volume::NAME.into(),
         description: notification_volume::DESCRIPTION.into(),
+        author: None,
+        settings: BTreeMap::new(),
+        action: None,
+    }
+}
+
+pub(crate) fn call_timer() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: call_timer::NAME.into(),
+        description: call_timer::DESCRIPTION.into(),
         author: None,
         settings: BTreeMap::new(),
         action: None,

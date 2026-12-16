@@ -12,7 +12,7 @@ use crate::client::NativeBuild;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
 use crate::{
-    composer_buttons, disable_call_idle, message_click_actions, notification_volume,
+    call_timer, composer_buttons, disable_call_idle, message_click_actions, notification_volume,
     one_ping_per_dm,
 };
 
@@ -60,7 +60,6 @@ enum Action {
     ToggleFilterMenu,
     Filter(PluginFilter),
     Details(Option<String>),
-    ResetTheme,
     SelectTheme(String),
     MixTheme(String),
     EnablePlugin(String),
@@ -94,7 +93,7 @@ enum Content {
 }
 
 impl Entry {
-    fn built_in_plugins() -> [Self; 6] {
+    fn built_in_plugins() -> impl Iterator<Item = Self> {
         [
             (composer_buttons::ID, plugins::composer()),
             (BLOCK_TELEMETRY_ID, plugins::telemetry()),
@@ -103,6 +102,8 @@ impl Entry {
             (message_click_actions::ID, plugins::message_click_actions()),
             (disable_call_idle::ID, plugins::disable_call_idle()),
         ]
+        .into_iter()
+        .chain(call_timer::installed().then(|| (call_timer::ID, plugins::call_timer())))
         .map(|(id, plugin)| Self {
             id: id.into(),
             name: plugin.name.clone(),
@@ -178,7 +179,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
             .into_iter()
             .flatten()
             .chain(sources.into_iter().map(|source| Entry::new(tab, source)));
-        content = native.child(content, toolbar(native, state, tab, &prefs));
+        content = native.child(content, toolbar(native, tab));
         let mut listing = native.stack(true, 16.0);
         if tab == Tab::Plugins {
             let (name, action) = register(state, Action::ToggleFilterMenu);
@@ -221,7 +222,7 @@ pub(super) fn render(output: *mut c_void, tab: Tab) -> *mut c_void {
     })
 }
 
-fn toolbar(native: &Native, state: &mut CatalogState, tab: Tab, prefs: &Preferences) -> Div {
+fn toolbar(native: &Native, tab: Tab) -> Div {
     let mut toolbar = native.stack(true, 8.0);
     match tab {
         Tab::Plugins => {
@@ -237,15 +238,6 @@ fn toolbar(native: &Native, state: &mut CatalogState, tab: Tab, prefs: &Preferen
         Tab::Themes => {
             let mut header = native.card_header();
             header = native.child(header, native.heading("Local Themes", 16.0));
-            if prefs.theme.is_some() {
-                header = button(
-                    native,
-                    state,
-                    header,
-                    "Use Discord Default",
-                    Action::ResetTheme,
-                );
-            }
             toolbar = native.child(toolbar, header);
             if live_theme::installed() {
                 toolbar
@@ -607,6 +599,8 @@ fn update_plugin(
         notification_volume::update(edit)
     } else if id == disable_call_idle::ID {
         disable_call_idle::update(edit)
+    } else if id == call_timer::ID {
+        unsafe { call_timer::update(app, edit) }
     } else {
         Preferences::update(|prefs| edit(prefs.plugins.entry(id).or_default()))
     }
@@ -630,9 +624,6 @@ fn apply(
             state.details = id.map(|id| (tab, id));
             state.volume = None;
         }),
-        (Action::ResetTheme, None) => {
-            return update_theme(app, |prefs| prefs.theme = None);
-        }
         (Action::SelectTheme(id), Some(enabled)) => {
             return update_theme(app, |prefs| {
                 if enabled {

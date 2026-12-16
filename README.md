@@ -1,6 +1,6 @@
 # Flarecord
 
-Flarecord is an independently developed client mod for Discord Phoenix on Linux x86-64. Its native Settings and plugin profiles cover Phoenix `2.0.101321` and `2.0.101652`. It includes themes, JavaScript action plugins, and built-in plugins for hiding message composer buttons, blocking telemetry, limiting repeat DM sounds, adjusting notification volume, and disabling call idle timeouts.
+Flarecord is an independently developed client mod for Discord Phoenix on Linux x86-64. Its native Settings and plugin profiles cover Phoenix `2.0.101321` and `2.0.101652`. It includes themes, JavaScript action plugins, and built-in plugins for hiding message composer buttons, blocking telemetry, limiting repeat DM sounds, adjusting notification volume, adding message shortcuts, displaying call duration, and disabling call idle timeouts.
 
 ## Build
 
@@ -68,7 +68,8 @@ Scroll down the Plugins and Themes tabs to browse the full lists.
 - Turn on **NotificationVolume** under **Plugins** and open its gear menu. The **Notification volume** slider ranges from 0% (silent) to 100% (Discord’s normal volume), with 100% as the default. It scales message alerts, call sounds, mute and unmute cues, and other built-in effects. Voice chat and media keep their own volume controls. Changes apply to subsequent sounds and are saved for launch with or without the Settings preview. [Vencord’s NotificationVolume](https://vencord.dev/plugins/NotificationVolume)
 - Turn on **MessageClickActions** under **Plugins** to hold Backspace and click to delete, double-click your own messages to edit, or double-click someone else’s message to reply. The gear menu has the same four switches as Vencord. Delete, edit, and reply are on by default. Turn on **Only do double click actions when shift/ctrl is held** to require Shift or Ctrl. With that switch off, Shift-double-click replies without mentioning the author. Changes apply immediately and are saved for the next launch. [Vencord’s MessageClickActions](https://vencord.dev/plugins/MessageClickActions)
 - Turn on **DisableCallIdle** under **Plugins** to stay in solo DM calls and prevent automatic server AFK moves and idle disconnects. It applies live. After turning it off, rejoin your call to restore timers that were already canceled. [Vencord’s DisableCallIdle](https://vencord.dev/plugins/DisableCallIdle)
-- **Themes** lists local themes. Turn on **Blue Hour** for three slate-blue backgrounds. Open its **Settings** to blend the theme with Discord’s original palette at 50%. Selection, blending, and **Use Discord Default** apply immediately in saved theme mode. Flarecord remembers your selection for the next launch.
+- Turn on **CallTimer** under **Plugins** to see your elapsed call time in the bottom-left voice panel, below the channel or DM name, in small green text. The timer advances every second and displays a duration such as **1m 23s**. [Vencord’s CallTimer](https://vencord.dev/plugins/CallTimer)
+- **Themes** lists local themes. Turn on **Blue Hour** for three slate-blue backgrounds. Open its **Settings** to blend the theme with Discord’s original palette at 50%. Selection and blending apply immediately in saved theme mode. Turn off the active theme to restore Discord’s default palette. Flarecord remembers your selection for the next launch.
 
 The gear icon on an add-on card opens its settings dialog. Use the close button, Escape, or the dimmed backdrop to close it.
 
