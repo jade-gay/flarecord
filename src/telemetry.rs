@@ -27,6 +27,10 @@ type SendRequest = unsafe extern "C-unwind" fn(*const c_void, *mut c_void) -> Se
 
 static ORIGINAL_SEND: OnceLock<SendRequest> = OnceLock::new();
 
+pub(crate) fn hook_address() -> usize {
+    send_request as *const () as usize
+}
+
 pub(crate) fn install(base: usize, build: NativeBuild) -> io::Result<()> {
     let (send_slot, send_request_target) = match build {
         NativeBuild::V101321 => (0x187fee18, 0x16dd7835),

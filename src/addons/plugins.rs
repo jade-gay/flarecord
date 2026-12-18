@@ -7,8 +7,8 @@ use serde::Deserialize;
 
 use super::{Source, local_sources};
 use crate::{
-    call_timer, composer_buttons, disable_call_idle, message_click_actions, notification_volume,
-    one_ping_per_dm, volume_multiplier,
+    call_timer, composer_buttons, disable_call_idle, link_replacer, message_click_actions,
+    notification_volume, one_ping_per_dm, volume_multiplier,
 };
 
 #[derive(Deserialize)]
@@ -95,6 +95,17 @@ pub(crate) fn telemetry() -> Plugin {
         api_version: 1,
         name: "Block Telemetry".into(),
         description: "Block Discord analytics, client metrics, and automatic crash reports. Restart Discord to apply changes.".into(),
+        author: None,
+        settings: BTreeMap::new(),
+        action: None,
+    }
+}
+
+pub(crate) fn link_replacer() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: link_replacer::NAME.into(),
+        description: link_replacer::DESCRIPTION.into(),
         author: None,
         settings: BTreeMap::new(),
         action: None,

@@ -6,6 +6,7 @@ mod changelog;
 mod client;
 mod composer_buttons;
 mod disable_call_idle;
+mod link_replacer;
 mod live_theme;
 mod message_click_actions;
 mod notification_volume;
@@ -120,6 +121,12 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
     let settings_preview = installed_launch
         || env::var_os("FLARECORD_SETTINGS_PREVIEW").is_some_and(|flag| flag == "1");
     let native_preview = settings_preview && client.build != NativeBuild::Unknown;
+    let link_plugin = prefs.plugins.get(link_replacer::ID);
+    if (native_preview || link_plugin.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = link_replacer::install(base, client.build, link_plugin)
+    {
+        let _ = writeln!(io::stderr().lock(), "Flarecord: LinkReplacer: {error}");
+    }
     let palette = client
         .palette
         .and_then(|palette| paint_theme(base, palette, theme, &prefs));

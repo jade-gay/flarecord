@@ -1,4 +1,5 @@
 mod slider;
+mod text_input;
 
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, transmute};
@@ -144,6 +145,7 @@ pub(crate) struct Native {
     build_dismiss: BuildDismiss,
     register_dismiss: RegisterDismiss,
     slider: slider::NativeSlider,
+    text_input: text_input::NativeTextInput,
 }
 
 // Each slot is a Rust Fn vtable. The shared slot receives the payload at Rc + 16.
@@ -377,6 +379,7 @@ impl Native {
                     base + build.offset(0x132946c0, 0x14011f70),
                 ),
                 slider: slider::NativeSlider::new(base, build),
+                text_input: text_input::NativeTextInput::new(base, build),
             }
         }
     }

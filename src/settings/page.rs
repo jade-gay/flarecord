@@ -268,7 +268,7 @@ unsafe extern "C-unwind" fn render_layer(
     if crate::changelog::visible(window) {
         catalog::render_changelog(output, window, context.app, true);
     } else if let Some(tab) = tab {
-        let close = catalog::render_dialog(output, tab, context.app);
+        let close = catalog::render_dialog(output, tab, window, context.app);
         catalog::register_escape(window, context.app, tab, close);
     }
     result

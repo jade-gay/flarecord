@@ -12,8 +12,8 @@ use crate::client::NativeBuild;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
 use crate::{
-    call_timer, composer_buttons, disable_call_idle, message_click_actions, notification_volume,
-    one_ping_per_dm, volume_multiplier,
+    call_timer, composer_buttons, disable_call_idle, link_replacer, message_click_actions,
+    notification_volume, one_ping_per_dm, volume_multiplier,
 };
 
 const ACCENT_DISMISS: u64 = u64::MAX - 2;
@@ -73,6 +73,7 @@ enum Action {
     EnablePlugin(String),
     PluginOption(String, String),
     RunPlugin(String),
+    SaveReplacementSite,
 }
 
 #[derive(Default)]
@@ -84,6 +85,7 @@ struct CatalogState {
     control_names: [Vec<&'static str>; 2],
     details: Option<(Tab, String)>,
     volume: Option<f32>,
+    refill_site: bool,
     filter: PluginFilter,
     filter_menu_open: bool,
     accent_menu_open: bool,
@@ -113,6 +115,7 @@ impl Entry {
             (disable_call_idle::ID, plugins::disable_call_idle()),
         ]
         .into_iter()
+        .chain(link_replacer::installed().then(|| (link_replacer::ID, plugins::link_replacer())))
         .chain(call_timer::installed().then(|| (call_timer::ID, plugins::call_timer())))
         .map(|(id, plugin)| Self {
             id: id.into(),
@@ -415,7 +418,12 @@ fn close_dialog(window: *mut c_void, app: *mut c_void) {
     });
 }
 
-pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> Option<u64> {
+pub(super) fn render_dialog(
+    output: *mut c_void,
+    tab: Tab,
+    window: *mut c_void,
+    app: *mut c_void,
+) -> Option<u64> {
     STATE.with_borrow_mut(|state| {
         let (_, id) = state.details.clone().filter(|(opened, _)| *opened == tab)?;
         let native = NATIVE.get().expect("installed add-on renderer");
@@ -472,6 +480,32 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> 
                     volume_options(native, state, body, &prefs, ink, app)
                 } else if entry.id == volume_multiplier::ID {
                     multiplier_options(native, state, body, &prefs, ink, app)
+                } else if entry.id == link_replacer::ID {
+                    body = native.child(body, native.line("Custom site", 16.0, 600.0, ink));
+                    let selected = prefs
+                        .plugins
+                        .get(link_replacer::ID)
+                        .and_then(|plugin| plugin.replacement_site.as_deref())
+                        .unwrap_or(link_replacer::DEFAULT_SITE);
+                    let initial = std::mem::take(&mut state.refill_site).then_some(selected);
+                    if let Some(input) = native.site_input(app, window, initial) {
+                        body = native.child(body, input);
+                        body = native.child(
+                            body,
+                            native.line(
+                                "x.com links keep the rest of their address.",
+                                14.0,
+                                400.0,
+                                ink,
+                            ),
+                        );
+                        button(native, state, body, "Save", Action::SaveReplacementSite)
+                    } else {
+                        native.child(
+                            body,
+                            native.description("The custom site field could not initialize."),
+                        )
+                    }
                 } else {
                     options(native, state, body, &entry, &prefs, ink)
                 }
@@ -883,6 +917,8 @@ fn update_plugin(
         unsafe { composer_buttons::update(app, edit) }
     } else if id == one_ping_per_dm::ID {
         one_ping_per_dm::update(edit)
+    } else if id == link_replacer::ID {
+        link_replacer::update(edit)
     } else if id == message_click_actions::ID {
         unsafe { message_click_actions::update(app, edit) }
     } else if id == notification_volume::ID {
@@ -922,7 +958,17 @@ fn apply(
         (Action::Details(id), None) => STATE.with_borrow_mut(|state| {
             state.details = id.map(|id| (tab, id));
             state.volume = None;
+            state.refill_site = true;
         }),
+        (Action::SaveReplacementSite, None) => {
+            let text = NATIVE
+                .get()
+                .expect("installed catalog")
+                .read_site_input(app)
+                .ok_or_else(|| io::Error::other("The custom site field is not ready."))?;
+            link_replacer::update(|plugin| plugin.replacement_site = Some(text))?;
+            return Ok(Some("Custom site saved.".into()));
+        }
         (Action::SelectTheme(id), Some(enabled)) => {
             return update_theme(app, |prefs| {
                 if enabled {

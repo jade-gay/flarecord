@@ -1,5 +1,12 @@
 # Flarecord update log
 
+## 0.1.8
+
+### New
+
+- LinkReplacer changes x.com links to your chosen site before sending and in newly received messages on your client.
+- Local replacements use Discord's embed for the chosen site, including its caption, media, and details when available.
+
 ## 0.1.7
 
 ### New

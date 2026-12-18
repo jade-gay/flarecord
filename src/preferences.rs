@@ -29,6 +29,8 @@ pub(crate) struct PluginPreferences {
     pub notification_volume: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume_multiplier: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement_site: Option<String>,
 }
 
 pub(crate) fn directory() -> io::Result<PathBuf> {
