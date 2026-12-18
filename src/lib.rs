@@ -15,6 +15,7 @@ mod preferences;
 mod settings;
 mod telemetry;
 mod updater;
+mod volume_multiplier;
 
 use std::env;
 use std::ffi::{c_int, c_ulong, c_void};
@@ -126,6 +127,16 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
         let _ = writeln!(
             io::stderr().lock(),
             "Flarecord: startup theme skipped: {error}"
+        );
+    }
+    let multiplier_plugin = prefs.plugins.get(volume_multiplier::ID);
+    if (native_preview || multiplier_plugin.is_some_and(|plugin| plugin.enabled))
+        && let Err(error) = volume_multiplier::install(base, client.build, multiplier_plugin)
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "Flarecord: {}: {error}",
+            volume_multiplier::NAME
         );
     }
     let volume_plugin = prefs.plugins.get(notification_volume::ID);

@@ -13,7 +13,7 @@ use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
 use crate::{
     call_timer, composer_buttons, disable_call_idle, message_click_actions, notification_volume,
-    one_ping_per_dm,
+    one_ping_per_dm, volume_multiplier,
 };
 
 const ACCENT_DISMISS: u64 = u64::MAX - 2;
@@ -108,6 +108,7 @@ impl Entry {
             (BLOCK_TELEMETRY_ID, plugins::telemetry()),
             (one_ping_per_dm::ID, plugins::one_ping_per_dm()),
             (notification_volume::ID, plugins::notification_volume()),
+            (volume_multiplier::ID, plugins::volume_multiplier()),
             (message_click_actions::ID, plugins::message_click_actions()),
             (disable_call_idle::ID, plugins::disable_call_idle()),
         ]
@@ -469,6 +470,8 @@ pub(super) fn render_dialog(output: *mut c_void, tab: Tab, app: *mut c_void) -> 
                 body = native.child(body, native.line("Settings", 20.0, 700.0, ink));
                 if entry.id == notification_volume::ID {
                     volume_options(native, state, body, &prefs, ink, app)
+                } else if entry.id == volume_multiplier::ID {
+                    multiplier_options(native, state, body, &prefs, ink, app)
                 } else {
                     options(native, state, body, &entry, &prefs, ink)
                 }
@@ -568,7 +571,7 @@ fn volume_options(
 ) -> Div {
     let saved = notification_volume::volume(prefs.plugins.get(notification_volume::ID));
     let mut error = None;
-    let slider = native.volume_slider(app, |value| {
+    let slider = native.settings_slider(app, false, |value| {
         let changed = value.is_finite() && state.volume.is_some_and(|previous| value != previous);
         let value = (value.clamp(0.0, notification_volume::DEFAULT) * 100.0).round() / 100.0;
         let volume = if changed && value != saved {
@@ -594,6 +597,62 @@ fn volume_options(
     let label = format!("Notification volume · {volume:.2}%");
     panel = native.child(panel, native.line(&label, 16.0, 600.0, ink));
     panel = native.child(panel, slider);
+    if let Some(error) = error {
+        panel = native.child(panel, native.line(&error, 14.0, 400.0, ink));
+    }
+    panel
+}
+
+fn multiplier_options(
+    native: &Native,
+    state: &mut CatalogState,
+    mut panel: Div,
+    prefs: &Preferences,
+    ink: [u8; 3],
+    app: *mut c_void,
+) -> Div {
+    let saved = volume_multiplier::multiplier(prefs.plugins.get(volume_multiplier::ID));
+    let mut error = None;
+    let slider = native.settings_slider(app, true, |value| {
+        let changed = value.is_finite() && state.volume.is_some_and(|previous| value != previous);
+        let value = volume_multiplier::normalize(value);
+        let selected = if changed && value != saved {
+            match volume_multiplier::update(|plugin| plugin.volume_multiplier = Some(value)) {
+                Ok(()) => value,
+                Err(failure) => {
+                    error = Some(failure.to_string());
+                    saved
+                }
+            }
+        } else {
+            saved
+        };
+        state.volume = Some(selected);
+        selected
+    });
+    let Some((slider, selected)) = slider else {
+        return native.child(
+            panel,
+            native.description("Volume multiplier is unavailable."),
+        );
+    };
+    panel = native.child(
+        panel,
+        native.line(
+            &format!("Volume multiplier · {selected:.1}×"),
+            16.0,
+            600.0,
+            ink,
+        ),
+    );
+    panel = native.child(panel, slider);
+    panel = native.child(
+        panel,
+        native.description(&format!(
+            "Maximum user and stream volume: {:.0}%. Applies when enabled.",
+            selected * 200.0
+        )),
+    );
     if let Some(error) = error {
         panel = native.child(panel, native.line(&error, 14.0, 400.0, ink));
     }
@@ -828,6 +887,8 @@ fn update_plugin(
         unsafe { message_click_actions::update(app, edit) }
     } else if id == notification_volume::ID {
         notification_volume::update(edit)
+    } else if id == volume_multiplier::ID {
+        volume_multiplier::update(edit)
     } else if id == disable_call_idle::ID {
         disable_call_idle::update(edit)
     } else if id == call_timer::ID {

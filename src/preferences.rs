@@ -27,6 +27,8 @@ pub(crate) struct PluginPreferences {
     pub options: BTreeMap<String, bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notification_volume: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_multiplier: Option<f32>,
 }
 
 pub(crate) fn directory() -> io::Result<PathBuf> {

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::{Source, local_sources};
 use crate::{
     call_timer, composer_buttons, disable_call_idle, message_click_actions, notification_volume,
-    one_ping_per_dm,
+    one_ping_per_dm, volume_multiplier,
 };
 
 #[derive(Deserialize)]
@@ -141,6 +141,17 @@ pub(crate) fn message_click_actions() -> Plugin {
                 )
             })
             .collect(),
+        action: None,
+    }
+}
+
+pub(crate) fn volume_multiplier() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: volume_multiplier::NAME.into(),
+        description: volume_multiplier::DESCRIPTION.into(),
+        author: None,
+        settings: BTreeMap::new(),
         action: None,
     }
 }

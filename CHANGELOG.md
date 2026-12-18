@@ -1,5 +1,12 @@
 # Flarecord update log
 
+## 0.1.7
+
+### New
+
+- VolumeMultiplier extends user voice and screenshare volume sliders with a saved 1×–5× multiplier.
+- Change the multiplier live from the plugin’s gear menu. The default 2× raises the maximum from 200% to 400%.
+
 ## 0.1.6
 
 ### Fixed
