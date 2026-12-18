@@ -71,6 +71,12 @@ fn outgoing(body: &[u8]) -> Option<Vec<u8>> {
     SITE.read().ok()?.as_ref()?.outgoing(body)
 }
 
+fn outgoing_with_clear_urls(body: &[u8]) -> Option<Vec<u8>> {
+    let cleaned = crate::clear_urls::outgoing(body);
+    let source = cleaned.as_deref().unwrap_or(body);
+    outgoing(source).or(cleaned)
+}
+
 fn incoming(body: &[u8]) -> Option<Vec<u8>> {
     receive::replace(body)
 }

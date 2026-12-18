@@ -377,13 +377,15 @@ unsafe extern "C-unwind" fn send_request(transport: *const c_void, request: *mut
         let url = &*request.add(0xb0).cast::<HostVec>();
         if url.len <= url.capacity && url.len <= 16 * 1024 {
             let url = str::from_utf8(slice::from_raw_parts(url.data, url.len)).unwrap_or_default();
-            super::unfurl::observe(request, url);
+            if super::SITE.read().is_ok_and(|site| site.is_some()) {
+                super::unfurl::observe(request, url);
+            }
             if super::message_route(url) && request.add(0x78).cast::<usize>().read() == 3 {
                 let body = &mut *request.add(0x80).cast::<Bytes>();
                 if body.len <= 8 * 1024 * 1024
                     && !body.table.is_null()
                     && let Some(replacement) =
-                        super::outgoing(slice::from_raw_parts(body.data, body.len))
+                        super::outgoing_with_clear_urls(slice::from_raw_parts(body.data, body.len))
                     && let Some(replacement) = owned_bytes(&replacement)
                 {
                     let old = ptr::replace(body, replacement);

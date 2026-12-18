@@ -1,6 +1,6 @@
 [package]
 name = "flarecord"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 description = "A startup theme tool for Discord Phoenix on Linux"
 license = "GPL-3.0-only"
@@ -13,5 +13,7 @@ cssparser = "0.37"
 memchr = "2"
 object = { version = "0.41", default-features = false, features = ["elf", "read_core", "std"] }
 rquickjs = "0.14"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
+url = "2"

@@ -3,6 +3,7 @@
 mod addons;
 mod call_timer;
 mod changelog;
+mod clear_urls;
 mod client;
 mod composer_buttons;
 mod disable_call_idle;
@@ -122,10 +123,16 @@ fn apply_background(client: Client, theme: &str, installed_launch: bool) -> io::
         || env::var_os("FLARECORD_SETTINGS_PREVIEW").is_some_and(|flag| flag == "1");
     let native_preview = settings_preview && client.build != NativeBuild::Unknown;
     let link_plugin = prefs.plugins.get(link_replacer::ID);
-    if (native_preview || link_plugin.is_some_and(|plugin| plugin.enabled))
+    let clear_plugin = prefs.plugins.get(clear_urls::ID);
+    if (native_preview
+        || link_plugin.is_some_and(|plugin| plugin.enabled)
+        || clear_plugin.is_some_and(|plugin| plugin.enabled))
         && let Err(error) = link_replacer::install(base, client.build, link_plugin)
     {
         let _ = writeln!(io::stderr().lock(), "Flarecord: LinkReplacer: {error}");
+    }
+    if link_replacer::installed() {
+        clear_urls::initialize(clear_plugin);
     }
     let palette = client
         .palette

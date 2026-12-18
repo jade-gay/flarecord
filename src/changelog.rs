@@ -79,8 +79,9 @@ mod tests {
 
     #[test]
     fn release_log_matches_this_build_and_stops_at_the_next_release() {
-        assert!(notes().contains("LinkReplacer"));
-        assert!(notes().contains("Discord's embed"));
+        assert!(notes().contains("ClearURLs"));
+        assert!(notes().contains("rule set works offline"));
+        assert!(!notes().contains("Discord's embed"));
         assert!(!notes().contains("VolumeMultiplier"));
         assert!(!notes().contains("notification badges"));
         assert!(!notes().contains("14 official Catppuccin Macchiato accent colors"));

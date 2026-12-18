@@ -1,5 +1,12 @@
 # Flarecord update log
 
+## 0.1.9
+
+### New
+
+- ClearURLs removes tracking parameters and matching path fragments from links in messages you send or edit. Its switch applies immediately.
+- A bundled ClearURLs rule set works offline and refreshes in the background. ClearURLs cleans links before LinkReplacer changes X domains.
+
 ## 0.1.8
 
 ### New

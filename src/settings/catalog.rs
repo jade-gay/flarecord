@@ -12,8 +12,8 @@ use crate::client::NativeBuild;
 use crate::live_theme;
 use crate::preferences::{BLOCK_TELEMETRY_ID, PluginPreferences, Preferences};
 use crate::{
-    call_timer, composer_buttons, disable_call_idle, link_replacer, message_click_actions,
-    notification_volume, one_ping_per_dm, volume_multiplier,
+    call_timer, clear_urls, composer_buttons, disable_call_idle, link_replacer,
+    message_click_actions, notification_volume, one_ping_per_dm, volume_multiplier,
 };
 
 const ACCENT_DISMISS: u64 = u64::MAX - 2;
@@ -113,6 +113,7 @@ impl Entry {
             (volume_multiplier::ID, plugins::volume_multiplier()),
             (message_click_actions::ID, plugins::message_click_actions()),
             (disable_call_idle::ID, plugins::disable_call_idle()),
+            (clear_urls::ID, plugins::clear_urls()),
         ]
         .into_iter()
         .chain(link_replacer::installed().then(|| (link_replacer::ID, plugins::link_replacer())))
@@ -919,6 +920,8 @@ fn update_plugin(
         one_ping_per_dm::update(edit)
     } else if id == link_replacer::ID {
         link_replacer::update(edit)
+    } else if id == clear_urls::ID {
+        clear_urls::update(edit)
     } else if id == message_click_actions::ID {
         unsafe { message_click_actions::update(app, edit) }
     } else if id == notification_volume::ID {

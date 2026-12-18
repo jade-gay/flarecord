@@ -7,8 +7,8 @@ use serde::Deserialize;
 
 use super::{Source, local_sources};
 use crate::{
-    call_timer, composer_buttons, disable_call_idle, link_replacer, message_click_actions,
-    notification_volume, one_ping_per_dm, volume_multiplier,
+    call_timer, clear_urls, composer_buttons, disable_call_idle, link_replacer,
+    message_click_actions, notification_volume, one_ping_per_dm, volume_multiplier,
 };
 
 #[derive(Deserialize)]
@@ -106,6 +106,17 @@ pub(crate) fn link_replacer() -> Plugin {
         api_version: 1,
         name: link_replacer::NAME.into(),
         description: link_replacer::DESCRIPTION.into(),
+        author: None,
+        settings: BTreeMap::new(),
+        action: None,
+    }
+}
+
+pub(crate) fn clear_urls() -> Plugin {
+    Plugin {
+        api_version: 1,
+        name: clear_urls::NAME.into(),
+        description: clear_urls::DESCRIPTION.into(),
         author: None,
         settings: BTreeMap::new(),
         action: None,
